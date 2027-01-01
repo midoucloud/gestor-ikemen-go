@@ -102,6 +102,20 @@ def tr(s, *datos):
 
 
 EN = {
+    "{} tiene contraseña.": "{} has a password.",
+    "No se puede abrir {}: está dañado.": "Can't open {}: it's damaged.",
+    "No se puede abrir {}: está dañado o no es un comprimido.": "Can't open {}: it's damaged or isn't an archive.",
+    "{} tiene contraseña, y para abrirlo hace falta tener instalado 7-Zip.":
+        "{} has a password, and 7-Zip must be installed to open it.",
+    "Abrir": "Open",
+    "Contraseña": "Password",
+    "Esa contraseña no lo abre. Revisa las mayúsculas y los espacios. Si estás seguro de que es la buena, el archivo "
+    "está dañado.":
+        "That password doesn't open it. Check the capital letters and the spaces. If you are sure it's the right one, "
+        "the file is damaged.",
+    "Escríbela para abrirlo. Suele estar en la página de donde lo descargaste.":
+        "Type it to open the file. It's usually on the page you downloaded it from.",
+    "Mostrar la contraseña": "Show the password",
     "Marcados ({})": "Ticked ({})",
     "No hay ningún stage marcado: saldrá cualquiera.": "No stage is ticked: any of them can come up.",
     "El gestor guarda los últimos {} cambios, y ahora hay {} más. ¿Borrar las copias más antiguas?\n\nEsos "
@@ -2492,52 +2506,68 @@ class ErrorDanado(ErrorGestor):
     """An archive that is cut short or broken, but may still hold usable files."""
 
 
-def descomprimir(ruta, destino, parcial=False):
+class ErrorClave(ErrorGestor):
+    """An archive that needs a password, or a different one from the one given."""
+
+
+def descomprimir(ruta, destino, parcial=False, clave=""):
     """Extract a .zip, .7z or .rar file into an empty folder.
 
     Anything that would point outside that folder is deleted. A damaged archive raises ErrorDanado, unless 'parcial'
-    asks for the files that can be read; those that come out broken are deleted.
+    asks for the files that can be read; those that come out broken are deleted. If 'clave' doesn't open it,
+    ErrorClave is raised, and the folder may hold useless files.
     """
     with open(ruta, "rb") as f:
         firma = f.read(512)
     if firma.lstrip()[:1] == b"<":
         raise ErrorGestor(tr("{} no es un archivo comprimido, es una página web. Vuelve a descargarlo.", ruta.name))
     hecho = False
+    falta = ErrorClave(tr("{} tiene contraseña.", ruta.name))
     if firma[:2] == b"PK":
         try:
             with zipfile.ZipFile(ruta) as z:
-                z.extractall(destino)
-            hecho = True
+                protegido = any(x.flag_bits & 1 for x in z.infolist())
+                if not protegido:
+                    z.extractall(destino)
+                    hecho = True
         except NotImplementedError:  # compression method unknown to Python
             pass
         except (RuntimeError, zipfile.BadZipFile, zlib.error, EOFError, ValueError):
-            raise ErrorGestor(tr("No se puede abrir {}: está dañado o tiene contraseña.", ruta.name)) from None
+            raise ErrorGestor(tr("No se puede abrir {}: está dañado.", ruta.name)) from None
+        if not hecho and protegido and not clave:
+            raise falta
     elif firma[:4] not in (b"Rar!", b"7z\xbc\xaf"):
-        raise ErrorGestor(tr("No se puede abrir {}: está dañado o tiene contraseña.", ruta.name))
+        raise ErrorGestor(tr("No se puede abrir {}: está dañado o no es un comprimido.", ruta.name))
     if not hecho:
         sitios = [shutil.which("7z")] + [os.path.join(os.environ.get(v, ""), "7-Zip", "7z.exe")
                                          for v in ("ProgramFiles", "ProgramW6432", "ProgramFiles(x86)")]
         siete = next((s for s in sitios if s and os.path.isfile(s)), None)
         tar = os.path.join(os.environ.get("SystemRoot", ""), "System32", "tar.exe")
         if siete:
-            orden = [siete, "x", "-y", "-p", "-bd", f"-o{destino}", "--", str(ruta)]
+            # Without -p it reads the password from its input, where other programs can't see it
+            orden = [siete, "x", "-y", *([] if clave else ["-p"]), "-bd", "-sccUTF-8", f"-o{destino}", "--", str(ruta)]
         elif os.path.isfile(tar):
-            orden = [tar, "-xf", str(ruta), "-C", str(destino)]
+            orden = [tar, "-xf", str(ruta), *(["--passphrase", clave] if clave else []), "-C", str(destino)]
         else:
             raise ErrorGestor(tr("Para abrir {} hace falta tener instalado 7-Zip.", ruta.name))
-        r = subprocess.run(orden, stdin=subprocess.DEVNULL, capture_output=True,
+        r = subprocess.run(orden, input=f"{clave}\n".encode(), capture_output=True,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        if r.returncode and siete and b"password" not in r.stdout + r.stderr:
+        salida = (r.stdout + r.stderr).decode("utf-8", "replace")
+        if r.returncode and ("Wrong password" if siete else "Incorrect passphrase") in salida:
+            raise falta
+        if r.returncode and siete:
             # Each broken file is named in a line like "ERROR: Data Error : folder/file"
-            rotos = re.findall(r"(?m)^ERROR: .*? : (.+?)\r?$", (r.stdout + r.stderr).decode("mbcs", "replace"))
+            rotos = re.findall(r"(?m)^ERROR: .*? : (.+?)\r?$", salida)
             if not parcial or not any(p.is_file() for p in destino.rglob("*")):
                 raise ErrorDanado(tr("{} está dañado o le falta una parte. Vuelve a descargarlo.", ruta.name))
             for x in rotos:
                 if (destino / x).is_file():
                     (destino / x).unlink()
+        elif r.returncode and "encrypt" in salida.lower():
+            raise ErrorGestor(tr("{} tiene contraseña, y para abrirlo hace falta tener instalado 7-Zip.", ruta.name))
         elif r.returncode:
-            raise ErrorGestor(tr("No se puede abrir {}: está dañado o tiene contraseña.", ruta.name)
-                              + ("" if siete else "\n\n" + tr("Con 7-Zip instalado se abren más formatos.")))
+            raise ErrorGestor(tr("No se puede abrir {}: está dañado o tiene contraseña.", ruta.name) + "\n\n"
+                              + tr("Con 7-Zip instalado se abren más formatos."))
     # Nothing extracted may point outside the folder
     base = destino.resolve()
     for p in list(destino.rglob("*")):
@@ -2545,22 +2575,53 @@ def descomprimir(ruta, destino, parcial=False):
             p.unlink(missing_ok=True)
 
 
-def extraer(rutas, destino, sirve, parcial=False):
+def abrir_comprimido(ruta, destino, parcial=False, claves=None, pedir=None):
+    """Extract an archive into an empty folder, asking for its password if it has one.
+
+    'claves' are the passwords already known, tried before asking; the one that works is added to them. 'pedir' is
+    called with the file name and whether the last one was wrong; it returns another, or raises ErrorGestor to give up.
+    """
+    claves = [] if claves is None else claves
+
+    def probar(varias):
+        """Try some passwords, leaving the folder empty after each that fails, and return whether one worked."""
+        for clave in varias:
+            try:
+                descomprimir(ruta, destino, parcial, clave)
+            except ErrorClave:
+                for p in list(destino.iterdir()):
+                    shutil.rmtree(p) if p.is_dir() else p.unlink()
+                continue
+            if clave and clave not in claves:
+                claves.append(clave)
+            return True
+        return False
+    hecho, mala = probar(["", *claves]), False
+    while not hecho:
+        if not pedir:
+            raise ErrorClave(tr("{} tiene contraseña.", ruta.name))
+        clave = pedir(ruta.name, mala)
+        # Pasting often adds a space at the end
+        hecho, mala = probar([x for x in dict.fromkeys((clave, clave.strip())) if x]), True
+
+
+def extraer(rutas, destino, sirve, parcial=False, claves=None, pedir=None):
     """Extract several archives, each into its own folder, and return the folders.
 
     If an archive only holds other archives, those are extracted too. 'sirve' tells whether a file is of the kind
-    being looked for, and 'parcial' is explained in descomprimir().
+    being looked for, 'parcial' is explained in descomprimir(), and 'claves' and 'pedir' in abrir_comprimido().
     """
+    claves = [] if claves is None else claves
     carpetas = []
     for i, ruta in enumerate(rutas):
         c = destino / str(i) / (limpiar_nombre(ruta.stem) or "x")
         c.mkdir(parents=True)
-        descomprimir(ruta, c, parcial)
+        abrir_comprimido(ruta, c, parcial, claves, pedir)
         if not any(sirve(p) for p in c.rglob("*")):
             for p in [p for p in c.rglob("*") if p.suffix.lower() in COMPRIMIDOS and p.is_file()]:
                 d = p.with_name(p.stem + "~")
                 d.mkdir()
-                descomprimir(p, d)
+                abrir_comprimido(p, d, False, claves, pedir)
         carpetas.append(c)
     return carpetas
 
@@ -7853,7 +7914,57 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             self.arrastre = None
 
     # ---- installing from files
-    # Slow work runs in a thread through esperando(). That thread must never touch Tk.
+    # Slow work runs in a thread through esperando(). That thread must never touch Tk: to ask for a password it leaves
+    # the question in 'dudas', and esperando() shows it.
+
+    claves, dudas = [], []  # passwords that have worked, kept only while the manager is open; and pending questions
+
+    def pedir_clave(nombre, mala):
+        """Ask for the password of an archive, from the thread that opens it; raise ErrorGestor if cancelled."""
+        duda = {"nombre": nombre, "mala": mala, "clave": None, "lista": threading.Event()}
+        dudas.append(duda)
+        duda["lista"].wait()
+        if duda["clave"] is None:
+            raise ErrorGestor("")
+        return duda["clave"]
+
+    def dialogo_clave(padre, nombre, mala):
+        """Show the dialog where the password of an archive is typed, and return it, or None if cancelled."""
+        d, res = tk.Toplevel(padre), []
+        d.title(tr("Contraseña"))
+        d.transient(padre)
+        d.resizable(False, False)
+        d.geometry(f"+{root.winfo_rootx() + px(330)}+{root.winfo_rooty() + px(220)}")
+        m = ttk.Frame(d, padding=px(16))
+        m.pack(fill="both", expand=True)
+        ttk.Label(m, text=tr("{} tiene contraseña.", nombre), font=("Segoe UI", 9, "bold"), wraplength=px(420)).pack(
+            anchor="w")
+        ttk.Label(m, wraplength=px(420), foreground="#b00020" if mala else "", text=tr(
+            "Esa contraseña no lo abre. Revisa las mayúsculas y los espacios. Si estás seguro de que es la buena, el "
+            "archivo está dañado.") if mala else tr(
+            "Escríbela para abrirlo. Suele estar en la página de donde lo descargaste.")).pack(
+            anchor="w", pady=(px(6), px(10)))
+        v, ver = tk.StringVar(d), tk.BooleanVar(d)
+        campo = ttk.Entry(m, textvariable=v, width=48, show="•")
+        campo.pack(fill="x")
+        ttk.Checkbutton(m, text=tr("Mostrar la contraseña"), variable=ver,
+                        command=lambda: campo.config(show="" if ver.get() else "•")).pack(anchor="w", pady=px(6))
+
+        def aceptar(_=None):
+            """Keep what has been typed, if anything, and close."""
+            if v.get().strip():
+                res.append(re.sub(r"[\r\n]", "", v.get()))
+                d.destroy()
+        b = ttk.Button(m, text=tr("Abrir"), command=aceptar, state="disabled")
+        b.pack(side="right")
+        ttk.Button(m, text=tr("Cancelar"), command=d.destroy).pack(side="right", padx=px(6))
+        v.trace_add("write", lambda *_: b.state(["!disabled" if v.get().strip() else "disabled"]))
+        d.bind("<Return>", aceptar)
+        d.bind("<Escape>", lambda _: d.destroy())
+        d.grab_set()
+        campo.focus_set()
+        root.wait_window(d)
+        return res[0] if res else None
 
     def esperando(mensaje, accion, progreso=False):
         """Run something slow without freezing the window and return (ok, result).
@@ -7895,7 +8006,14 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         t.start()
 
         def mirar():
-            """Close the waiting dialog once the thread has finished."""
+            """Show what the thread asks, and close the waiting dialog once it has finished."""
+            if dudas:
+                duda = dudas.pop()
+                try:
+                    duda["clave"] = dialogo_clave(d, duda["nombre"], duda["mala"])
+                finally:  # the thread is waiting for it
+                    duda["lista"].set()
+                d.grab_set()
             if t.is_alive():
                 if progreso:
                     b.config(value=100 * va["hecho"] / va["total"])
@@ -7970,7 +8088,8 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             return
         with tempfile.TemporaryDirectory(prefix="gestor_", ignore_cleanup_errors=True) as tmp:
             bien, items = esperando(tr("Abriendo los archivos…"), lambda: g.analizar(
-                extraer([Path(r) for r in rutas], Path(tmp), lambda p: p.suffix.lower() == ".def")))
+                extraer([Path(r) for r in rutas], Path(tmp), lambda p: p.suffix.lower() == ".def", claves=claves,
+                        pedir=pedir_clave)))
             if not bien:
                 return
             if not items:
@@ -8021,7 +8140,8 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         with tempfile.TemporaryDirectory(prefix="gestor_", ignore_cleanup_errors=True) as tmp:
             bien, items = esperando(tr("Abriendo los archivos…"), lambda: g.analizar_canciones(
                 [r for r in rutas if es_cancion(r)]
-                + [p for c in extraer(compr, Path(tmp), es_cancion) for p in sorted(c.rglob("*"))]))
+                + [p for c in extraer(compr, Path(tmp), es_cancion, claves=claves, pedir=pedir_clave)
+                   for p in sorted(c.rglob("*"))]))
             if not bien:
                 return
             if not items:
@@ -9278,7 +9398,8 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             """Extract and look for screenpacks; return the message instead if an archive is damaged."""
             try:
                 return g.analizar_screenpacks(extraer([Path(r) for r in rutas], Path(tmp),
-                                                      lambda p: p.suffix.lower() == ".def", parcial))
+                                                      lambda p: p.suffix.lower() == ".def", parcial, claves,
+                                                      pedir_clave))
             except ErrorDanado as e:
                 return str(e)
         hechos = []
@@ -9435,7 +9556,8 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             hechos = []
             with tempfile.TemporaryDirectory(prefix="gestor_", ignore_cleanup_errors=True) as tmp:
                 bien, items = esperando(tr("Abriendo los archivos…"), lambda: g.analizar_plugins(extraer(
-                    [Path(x) for x in rutas], Path(tmp), lambda p: p.suffix.lower() == ".lua")))
+                    [Path(x) for x in rutas], Path(tmp), lambda p: p.suffix.lower() == ".lua", claves=claves,
+                    pedir=pedir_clave)))
                 if not bien:
                     return
                 if not items:

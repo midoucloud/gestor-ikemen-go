@@ -31,7 +31,7 @@ A simple window to organise your [Ikemen GO](https://github.com/ikemen-engine/Ik
 | **System** | Windows 10 or 11. Only tested on Windows 10. |
 | **Python** | 3.10 or later, with tkinter (included by default). Tested with 3.11. |
 | **Ikemen GO** | Already installed, with its `data/select.def` file. |
-| **7-Zip** | Optional. Needed for `.7z` and recommended for `.rar`. `.zip` files open without it. |
+| **7-Zip** | Optional. Needed for `.7z` and recommended for `.rar`. `.zip` files open without it, even with a password; `.rar` and `.7z` files with a password need it. |
 
 You only need an internet connection to change the version of the game. Linux and macOS are untested. Listening to songs inside the app only works on Windows.
 
@@ -86,6 +86,8 @@ Changes to characters, stages and fights stay pending until you click **Save**. 
 ### Install from file
 
 In Characters or Stages, click **Install from file…** and choose one or more archives. You'll see what they contain and where each item will go. Nothing you already have is ever overwritten.
+
+If the archive has a password, the app asks for it. This works for characters, stages, songs, screenpacks and plugins. Until you close it, it tries the ones you have already typed before asking again, and it never saves them to disk.
 
 Installing only copies the files. They are then ticked in the bottom list, ready for you to add to the game. If you already have that character or stage in another folder or under another name, it tells you and leaves it unticked.
 
@@ -239,7 +241,7 @@ To change the version of Ikemen GO, to a newer or an older one.
 - **"Can't find … select.def"** ("No encuentro…" in Spanish): the app isn't in the Ikemen GO folder.
 - **Nothing opens when you double-click:** Python isn't installed, or `.pyw` files open with another program. Right-click → **Open with** → **Python**.
 - **A character or stage shows "missing …":** it lacks an essential file. The app won't let you add it, because the game wouldn't start.
-- **An archive won't open:** it may be damaged, password-protected, or need 7-Zip.
+- **An archive doesn't open:** it may be damaged or need 7-Zip. If it doesn't accept a password you know is right, the file is damaged: download it again.
 - **A MIDI file doesn't play in the game:** Ikemen GO needs a SoundFont, set in `save/config.ini`.
 
 ## Changing the code

@@ -46,7 +46,7 @@ print(len(g.chars_disco), len(g.stages_disco), len(g.canciones))
 | victory quotes | `leer_frases`, `escribir_frases` | The `[Quotes]` section of a `.cns` |
 | stage previews | `componer`, `anadir_sprite` | Draws a stage and stores the picture in its `.sff` |
 | songs | `es_audio`, `mismas_canciones`, `pausar_propia` | Real audio check, duplicates, extra music fix |
-| archives | `descomprimir`, `extraer` | `.zip`, `.7z`, `.rar`; `ErrorDanado` when one is broken |
+| archives | `descomprimir`, `abrir_comprimido`, `extraer` | `.zip`, `.7z`, `.rar`; `ErrorDanado` when one is broken, `ErrorClave` when it needs another password |
 | screenpacks | `rejilla`, `huecos_de_lista`, `filas_vistas`, `poner_claves`, `parrilla_para` | The grid of a `system.def`, and changing single values |
 | | `leer_colocacion`, `poner_colocacion`, `agrupar_para` | Where each character is, and grouping them to fit |
 | plugins | `rutas_plugin`, `leer_codigo`, `peligros`, `leeme` | What the code of a plugin names, and what it can reach |
@@ -95,6 +95,8 @@ Inside `ventana`:
 **A stage's own music is set.** `musica_en_def` calls `Gestor.poner_musica`, which writes the stage's `.def` at once, without waiting for **Save**. The song comes from `poner` in the Music tab, which then selects the next stage if the filter hides this one, or from the `elegir_cancion` dialog opened by `Formulario`. Both functions take a list of stages: the form passes every stage on screen (`Formulario.rutas`, a whole slot if that is what is selected), and they are saved as one change. `_con_cancion` prepares each file first, so nothing is written if one of them fails.
 
 **Something is typed in a search box.** `buscador` calls the function that redraws its list, and that one keeps what `coincide` accepts. In the Music tab, `datos["todos"]` has every stage and `datos["stages"]` only those on screen. `Galeria.ordenar` hides the rest, which keep their tick. The stage picker, `Formulario.elegir_stages`, also hides by the **Show** buttons (all, ticked, unassigned); ticking doesn't hide anything until `ordenar` runs again, so that a mistaken click can be put right.
+
+**An archive has a password.** `descomprimir` raises `ErrorClave`, and `abrir_comprimido` tries the passwords already known and then calls `pedir`, until one works or the user gives up. Since that happens in the thread of `esperando`, `pedir_clave` leaves the question in `dudas` and waits; `esperando` shows `dialogo_clave` and answers. The passwords that worked stay in `claves`, in memory only. 7-Zip gets them through its input, not in its command line, which other programs can read; `tar.exe`, used for `.zip` files when there is no 7-Zip, only takes them in the command line.
 
 **A package is installed.** `extraer` unpacks it into a temporary folder, `Gestor.analizar` describes its contents, the user chooses, and `Gestor.instalar` copies. Then it is ticked in `Lista`, but not added to the game.
 
@@ -172,6 +174,7 @@ Then `quitar` gets the files of the program that the new version doesn't have: e
 | Add or change a text | Write it in Spanish inside `tr("…")` and add it to `EN`, with the same number of `{}` |
 | Add a language | `IDIOMAS`, and make `tr` choose among dictionaries; today it only knows `EN` |
 | Support another audio format | `AUDIO`, and its signature in `es_audio` |
+| Change how the password of an archive is asked for | `dialogo_clave`, and `abrir_comprimido` for which ones are tried |
 | Support another archive format | `COMPRIMIDOS`, its signature in `descomprimir`, and the filters in `instalar_paquetes` and `importar_musica` |
 | Change what gets installed | `Gestor._paquete_personaje` and `Gestor._paquete_stage` |
 | Change what can be deleted, or what goes with it | `Gestor.borrables`, `Gestor._propios_stage` and `Gestor._usos_archivos` |

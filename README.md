@@ -29,7 +29,7 @@ Una ventana sencilla para organizar tu [Ikemen GO](https://github.com/ikemen-eng
 | **Sistema** | Windows 10 u 11. Solo se ha probado en Windows 10. |
 | **Python** | 3.10 o posterior, con tkinter (viene incluido). Se ha probado con 3.11. |
 | **Ikemen GO** | Ya instalado, con su archivo `data/select.def`. |
-| **7-Zip** | Opcional. Hace falta para los `.7z` y se recomienda para los `.rar`. Los `.zip` se abren sin él. |
+| **7-Zip** | Opcional. Hace falta para los `.7z` y se recomienda para los `.rar`. Los `.zip` se abren sin él, también con contraseña; los `.rar` y `.7z` con contraseña lo necesitan. |
 
 Solo hace falta conexión a internet para cambiar de versión del juego. En Linux y macOS no se ha probado. Escuchar canciones dentro del gestor solo funciona en Windows.
 
@@ -84,6 +84,8 @@ Los cambios de personajes, stages y combates quedan pendientes hasta que pulses 
 ### Instalar desde archivo
 
 En Personajes y en Stages, pulsa **Instalar desde archivo…** y elige uno o varios comprimidos. Verás qué traen y dónde se copiará cada cosa. Nunca se pisa nada de lo que ya tienes.
+
+Si el comprimido tiene contraseña, el gestor te la pide. Vale para personajes, stages, canciones, screenpacks y plugins. Mientras no cierres el gestor, prueba primero con las que ya has escrito, y solo pregunta si ninguna vale. Nunca las guarda en el disco.
 
 Instalar solo copia los archivos: después aparecen marcados en la lista de abajo para que los añadas al juego. Si ya tienes ese personaje o stage en otra carpeta o con otro nombre, te avisa y lo deja sin marcar.
 
@@ -237,7 +239,7 @@ Para cambiar de versión de Ikemen GO, tanto a una más nueva como a una más an
 - **"No encuentro … select.def":** el gestor no está en la carpeta de Ikemen GO.
 - **Al hacer doble clic no se abre:** Python no está instalado, o los `.pyw` se abren con otro programa. Clic derecho → **Abrir con** → **Python**.
 - **Un personaje o stage sale como "falta …":** le falta un archivo imprescindible. El gestor no deja añadirlo, porque el juego no arrancaría.
-- **No se abre un comprimido:** puede estar dañado, tener contraseña o necesitar 7-Zip.
+- **No se abre un comprimido:** puede estar dañado o necesitar 7-Zip. Si no acepta una contraseña que sabes que es buena, el archivo está dañado: vuelve a descargarlo.
 - **Un MIDI no suena en el juego:** Ikemen GO necesita un SoundFont, configurado en `save/config.ini`.
 
 ## Para modificar el código
