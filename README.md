@@ -1,0 +1,122 @@
+# Gestor Ikemen GO
+
+[English](README.en.md)
+
+Una ventana sencilla para organizar tu [Ikemen GO](https://github.com/ikemen-engine/Ikemen-GO) sin editar archivos a mano: personajes, stages, música y rivales. Es un único archivo de Python y no hay que instalar ninguna librería.
+
+![Pestaña Stages](docs/stages.png)
+
+## Qué puedes hacer
+
+- **Personajes:** ordenarlos en una parrilla como la de tu screenpack, juntarlos en slots, desactivarlos y elegir su stage, su música o su IA cuando son tu rival.
+- **Stages:** verlos con imagen, ordenarlos, agruparlos y generar la vista previa de los que no la tienen.
+- **Instalar desde archivo:** añadir personajes y stages desde `.zip`, `.7z` o `.rar`.
+- **Música:** escuchar las canciones, asignarlas a cada stage, importarlas y arreglar los nombres que el juego no puede leer.
+- **Combates:** decidir cuántos combates hay de cada `order`, quién está en cada uno y quién no sale nunca.
+- **Deshacer:** antes de cada cambio se guarda una copia del original.
+- **Idioma:** español o inglés.
+
+## Requisitos
+
+| | |
+|---|---|
+| **Sistema** | Windows 10 u 11. Solo se ha probado en Windows 10. |
+| **Python** | 3.10 o posterior, con tkinter (viene incluido). Se ha probado con 3.11. |
+| **Ikemen GO** | Ya instalado, con su archivo `data/select.def`. |
+| **7-Zip** | Opcional. Hace falta para los `.7z` y se recomienda para los `.rar`. Los `.zip` se abren sin él. |
+
+En Linux y macOS no se ha probado. Escuchar canciones dentro del gestor solo funciona en Windows.
+
+## Instalación
+
+1. Instala Python desde [python.org](https://www.python.org/downloads/windows/), con las opciones que vienen marcadas.
+2. Descarga este repositorio: botón verde **Code → Download ZIP**, y descomprímelo.
+3. Copia `Gestor Ikemen.pyw` a la carpeta de Ikemen GO, **junto a `Ikemen_GO.exe`**:
+
+   ```
+   Ikemen GO/
+   ├── Ikemen_GO.exe
+   ├── Gestor Ikemen.pyw   ← aquí
+   ├── chars/
+   ├── data/
+   ├── sound/
+   └── stages/
+   ```
+
+4. Haz doble clic en `Gestor Ikemen.pyw`.
+
+Para **actualizar**, cierra el gestor y sustituye el archivo por el nuevo. Para **desinstalar**, borra el archivo, `gestor_ajustes.json` y la carpeta `gestor_copias`. Si borras esa carpeta, ya no podrás deshacer los cambios.
+
+También puedes abrirlo desde una terminal indicando la carpeta del juego:
+
+```powershell
+python "Gestor Ikemen.pyw" "C:\ruta\a\Ikemen GO"
+```
+
+## Cómo se usa
+
+Los cambios de personajes, stages y combates quedan pendientes hasta que pulses **Guardar**. La música propia de un stage, las instalaciones, las importaciones y las vistas previas se escriben al confirmarlas. Si tienes el juego abierto, reinícialo para ver los cambios.
+
+### Personajes
+
+![Pestaña Personajes](docs/personajes.png)
+
+- Arrastra un personaje **al centro** de otro para juntarlos en un slot, o **a un borde** para ponerlo antes o después.
+- A la derecha configuras el que elijas. Con Ctrl o Mayús eliges varios.
+- Abajo salen los personajes que están en `chars` pero no en el juego. Márcalos y pulsa **Añadir marcados**.
+
+### Instalar desde archivo
+
+En Personajes y en Stages, pulsa **Instalar desde archivo…** y elige uno o varios comprimidos. Verás qué traen y dónde se copiará cada cosa. Nunca se pisa nada de lo que ya tienes.
+
+Instalar solo copia los archivos: después aparecen marcados en la lista de abajo para que los añadas al juego.
+
+### Stages
+
+- Cambia entre **Imágenes** y **Lista** arriba a la izquierda. En las dos puedes arrastrar.
+- **Generar vistas previas…** crea la imagen de los stages que no la tienen. Las ves antes de guardarlas, y luego salen también en el juego.
+
+### Música
+
+![Pestaña Música](docs/musica.png)
+
+- Elige un stage, elige una canción y pulsa **Poner esta canción**. Se escribe en la línea `bgmusic` del `.def` del stage.
+- El botón ▶ de cada tarjeta toca la canción de ese stage. El doble clic en una canción también la toca.
+- **Importar canciones…** admite canciones sueltas o comprimidas, y las guarda en `sound` o en una subcarpeta.
+- Las canciones con ⚠ tienen una coma, un punto y coma o una almohadilla en el nombre, y el juego no las lee. **Arreglar nombre…** lo cambia y actualiza los stages que la usan.
+- El grupo **No suenan** reúne los archivos que el juego no puede tocar, por ejemplo una página web descargada con nombre de mp3.
+
+### Opciones: combates y order
+
+![Pestaña Opciones](docs/order.png)
+
+- Arriba decides cuántos combates juegas contra cada `order`. `-1` es sin límite y `0` es ninguno.
+- Abajo ves quién está en cada `order`. Arrastra a los personajes de una fila a otra, o pulsa **+** para añadirlos.
+- Los de la fila **No salen nunca** no te tocan de rival, pero tú puedes elegirlos.
+- Supervivencia tiene su propio reparto, con el botón **Supervivencia**.
+
+## Qué archivos toca
+
+| Archivo | Cuándo |
+|---|---|
+| `data/select.def` | Al pulsar Guardar. Conserva tus comentarios. |
+| El `.def` de un stage | Al ponerle o quitarle música. |
+| El `.sff` de un stage | Al generar su vista previa. |
+| `chars/`, `stages/`, `sound/` | Al instalar o importar. Solo añade archivos, nunca pisa los que hay. |
+| El nombre de una canción | Al usar **Arreglar nombre…** |
+| `gestor_copias/` | Copias de seguridad para deshacer. |
+| `gestor_ajustes.json` | Idioma, volumen y vistas elegidas. |
+
+**Deshacer último cambio** devuelve los archivos a como estaban. Si otro programa los ha modificado después, avisa y no los toca.
+
+## Problemas frecuentes
+
+- **"No encuentro … select.def":** el gestor no está en la carpeta de Ikemen GO.
+- **Al hacer doble clic no se abre:** Python no está instalado, o los `.pyw` se abren con otro programa. Clic derecho → **Abrir con** → **Python**.
+- **Un personaje o stage sale como "falta …":** le falta un archivo imprescindible. El gestor no deja añadirlo, porque el juego no arrancaría.
+- **No se abre un comprimido:** puede estar dañado, tener contraseña o necesitar 7-Zip.
+- **Un MIDI no suena en el juego:** Ikemen GO necesita un SoundFont, configurado en `save/config.ini`.
+
+## Créditos
+
+Proyecto no oficial, sin relación con el equipo de Ikemen GO ni con Elecbyte. No incluye personajes, stages ni música. Las capturas muestran contenido que viene con Ikemen GO, de sus respectivos autores: entre ellos Elecbyte, Phantom.of.the.Server, SuperFromND y Ohmga Shironeko.
