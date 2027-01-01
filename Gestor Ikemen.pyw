@@ -1,14 +1,16 @@
 # -*- coding: utf-8 -*-
-"""Gestor sencillo para Ikemen GO: personajes, stages, música y opciones.
+"""Simple manager for Ikemen GO: characters, stages, music and options.
 
-Doble clic para abrirlo. Solo modifica:
-  - data/select.def          (personajes, stages y opciones, al pulsar Guardar)
-  - el .def de un stage      (línea bgmusic, al elegir canción; si solo tiene música extra,
-                              desactiva su [Music] vacía para que la extra suene siempre)
-  - el .sff de un stage      (su vista previa, si no tiene y la generas)
-También copia a chars, stages y sound lo que instales desde un archivo, sin pisar nada.
-El idioma se elige abajo a la izquierda y se recuerda en gestor_ajustes.json, igual que la vista.
-Antes de cada cambio guarda una copia en la carpeta "gestor_copias".
+Double-click to open it. It only modifies:
+  - data/select.def     (characters, stages and options, when Save is clicked)
+  - a stage's .def      (its bgmusic line, when a song is picked; if it only has extra music,
+                         its empty [Music] is disabled so that the extra one always plays)
+  - a stage's .sff      (its preview, if it has none and you generate it)
+It also copies what you install from a file into chars, stages and sound, never overwriting.
+The language is chosen at the bottom left and remembered in gestor_ajustes.json, like the views.
+A backup is kept in the "gestor_copias" folder before every change.
+
+UI texts are written in Spanish and go through tr(); their English version is in EN.
 """
 import ctypes
 import hashlib
@@ -30,20 +32,23 @@ from pathlib import Path
 
 AUDIO = {".mp3", ".ogg", ".wav", ".flac", ".mid", ".midi", ".mod", ".xm", ".it", ".s3m"}
 COPIAS = "gestor_copias"
-AJUSTES = "gestor_ajustes.json"  # solo existe si cambias el idioma o la vista
+AJUSTES = "gestor_ajustes.json"  # only created when a setting changes
 MARCA = ";desactivado: "
 ESPECIALES = {"randomselect", "dummyslot", "skipslot"}
 MODOS = {"arcade": [6, 1, 1], "team": [4, 1, 1], "timeattack": [6, 1, 1], "survival": [-1]}
 
 
-# ---------------------------------------------------------------- idioma
+# ---------------------------------------------------------------- language
 
 IDIOMAS = {"es": "Español", "en": "English"}
 idioma = "es"
 
 
 def tr(s, *datos):
-    """Un texto del gestor en el idioma elegido; en el código están en español."""
+    """Return a UI text in the chosen language, filling in its {} placeholders.
+
+    Texts are written in Spanish in the code; EN holds their English version.
+    """
     if idioma == "en":
         s = EN.get(s, s)
     return s.format(*datos) if datos else s
@@ -104,7 +109,8 @@ EN = {
     "ya lo tienes": "you already have it",
     "ya hay otro con ese nombre: se instala aparte": "the name is already taken: it's installed separately",
     "ya tienes otro archivo distinto en {}": "you already have a different file at {}",
-    "{} ha cambiado desde que se instaló, así que no lo borro.": "{} has changed since it was installed, so it won't be deleted.",
+    "{} ha cambiado desde que se instaló, así que no lo borro.":
+        "{} has changed since it was installed, so it won't be deleted.",
     "Abriendo los archivos…": "Opening the files…",
     "Instalando…": "Installing…",
     "Instalar {}": "Install {}",
@@ -157,7 +163,8 @@ EN = {
     "No encuentro {}\n\nEl gestor tiene que estar en la carpeta de Ikemen GO.":
         "Can't find {}\n\nThe manager must be in the Ikemen GO folder.",
     "No se puede generar la vista previa de {}.": "Can't generate the preview of {}.",
-    "El archivo {} tiene un formato raro y no lo he tocado.": "The file {} has an unusual format and was left untouched.",
+    "El archivo {} tiene un formato raro y no lo he tocado.":
+        "The file {} has an unusual format and was left untouched.",
     "Vistas previas de {} stages: {}": "Previews of {} stages: {}",
     "no existe en el disco": "not found on disk",
     "falta {}": "missing {}",
@@ -244,7 +251,8 @@ EN = {
     "Ctrl o Mayús: varios.":
         "Drag to the centre of another to group them in a slot, or to an edge to place it before or after. "
         "Ctrl or Shift: several.",
-    "No caben en la parrilla de tu screenpack y no saldrán:": "They don't fit in your screenpack's grid and won't show:",
+    "No caben en la parrilla de tu screenpack y no saldrán:":
+        "They don't fit in your screenpack's grid and won't show:",
     "En este slot ({}):": "In this slot ({}):",
     "Elige una casilla con número para ver su slot.": "Select a cell with a number to see its slot.",
     "el slot de ": "the slot of ",
@@ -354,10 +362,10 @@ EN = {
 }
 
 
-# ---------------------------------------------------------------- lectura .def
+# ---------------------------------------------------------------- reading .def files
 
 def texto(datos):
-    """Decodifica solo para mostrar o comparar; los archivos se editan en bytes."""
+    """Decode bytes for display or comparison only; files are always edited as bytes."""
     if datos.startswith(b"\xef\xbb\xbf"):
         datos = datos[3:]
     try:
@@ -367,21 +375,26 @@ def texto(datos):
 
 
 def mostrar(s):
-    """Texto leído con surrogateescape, en una forma que se pueda pintar."""
+    """Turn text that was read with surrogateescape into something Tk can draw."""
     return texto(s.encode("utf-8", "surrogateescape"))
 
 
 def sin_comentario(linea):
+    """Return a .def line without its ';' comment and surrounding spaces."""
     return linea.split(";", 1)[0].strip()
 
 
 def nombre_seccion(linea):
+    """Return the lowercase name of a '[Section]' line, or None for any other line."""
     m = re.match(r"\s*\[\s*([^\]]*?)\s*\]", linea)
     return m.group(1).lower() if m else None
 
 
 def leer_def(datos):
-    """{seccion: {clave: valor}}; gana la primera aparición, como en el motor."""
+    """Parse a .def file into {section: {key: value}}.
+
+    The first occurrence of a section key wins, as in the engine.
+    """
     secciones, actual = {}, None
     for linea in texto(datos).splitlines():
         sec = nombre_seccion(linea)
@@ -396,43 +409,52 @@ def leer_def(datos):
 
 
 def es_personaje(d):
+    """Tell whether a parsed .def describes a character."""
     f = d.get("files", {})
     return bool(f.get("sprite")) and any(f.get(k) for k in ("cmd", "cns", "anim"))
 
 
 def es_stage(d):
+    """Tell whether a parsed .def describes a stage."""
     return "stageinfo" in d or "bgdef" in d
 
 
 def info(d, clave):
+    """Return a value of the [Info] section without quotes, or '' if it is missing."""
     return d.get("info", {}).get(clave, "").strip('"').strip()
 
 
 def titulo(d, alternativa):
+    """Return the display name of a parsed .def, or the given alternative if it has none."""
     return info(d, "displayname") or info(d, "name") or alternativa
 
 
 def norm(ruta):
+    """Normalise a path for comparison: forward slashes, no outer slashes, lowercase."""
     return re.sub(r"/+", "/", ruta.replace("\\", "/")).strip("/ ").lower()
 
 
 def entero(s):
+    """Return the text as an int, or None if it is not a whole number."""
     return int(s) if s is not None and re.fullmatch(r"\s*-?\d+\s*", s) else None
 
 
 class ErrorGestor(Exception):
-    pass
-
+    """An expected problem whose message is meant to be shown to the user."""
 
 # ---------------------------------------------------------------- select.def
-# El archivo se convierte en nodos. Lo que no se toca sale idéntico, byte a byte.
+# The file is turned into nodes. Whatever is not touched comes out identical, byte for byte.
 
 def clave(parte):
+    """Return the key of a 'key=value' parameter, or None if it has no '='."""
     return parte.split("=", 1)[0].strip() if "=" in parte else None
 
 
 def trocear(cuerpo):
-    """Separa por comas como el juego: 'unlock' llega hasta el final y 'select' admite comas."""
+    """Split an entry by commas the way the game does.
+
+    'unlock' runs to the end of the line, and 'select' accepts commas in its value.
+    """
     m = re.search(r",\s*unlock\s*=", cuerpo)
     partes = []
     for p in (cuerpo[:m.start()] if m else cuerpo).split(","):
@@ -445,52 +467,65 @@ def trocear(cuerpo):
 
 
 class Texto:
-    """Comentario o línea en blanco: se queda donde está."""
+    """A comment or blank line, which always stays where it is."""
 
     def __init__(self, linea, eol):
+        """Keep the raw line and its line ending."""
         self.linea, self.eol = linea, eol
 
     def lineas(self):
+        """Return the (text, line ending) pairs to write."""
         return [(self.linea, self.eol)]
 
 
 class Entrada:
-    """Un personaje o stage con sus parámetros (o randomselect y similares)."""
+    """A character or stage with its parameters (or randomselect and the like)."""
 
     def __init__(self, cuerpo, sangria="", cola="", eol="", activa=True, nueva=False):
+        """Split the entry into parts, remembering its indentation, trailing comment and state.
+
+        'activa' is False when it is commented out; 'nueva' means added but not saved yet.
+        """
         self.partes, self.sangria, self.cola, self.eol = trocear(cuerpo), sangria, cola, eol
         self.activa, self.nueva = activa, nueva
 
     def lineas(self):
+        """Return the (text, line ending) pairs to write, with the mark if it is disabled."""
         return [(self.sangria + ("" if self.activa else MARCA) + ",".join(self.partes) + self.cola, self.eol)]
 
     @property
     def decl(self):
+        """The path or keyword that declares the entry, without parameters."""
         return self.partes[0].strip()
 
     @property
     def especial(self):
+        """Whether it is a keyword such as randomselect instead of a real character or stage."""
         return self.decl.lower() in ESPECIALES
 
     def _indices(self, k):
+        """Return the positions of every parameter with the given key."""
         return [i for i, p in enumerate(self.partes) if i and clave(p) == k]
 
     def repetido(self, k):
+        """Tell whether a parameter is written more than once."""
         return len(self._indices(k)) > 1
 
     def leer(self, k):
+        """Return the value of a parameter, or None if it is missing or repeated."""
         i = self._indices(k)
         return self.partes[i[0]].split("=", 1)[1].strip() if len(i) == 1 else None
 
     def _insertar(self, nuevas, pos=None):
-        while len(self.partes) > 1 and not self.partes[-1].strip():  # coma final suelta
+        """Insert parameters at a position; by default at the end, but before 'unlock'."""
+        while len(self.partes) > 1 and not self.partes[-1].strip():  # stray trailing comma
             self.partes.pop()
         if pos is None:
             pos = len(self.partes) - (clave(self.partes[-1]) == "unlock" and len(self.partes) > 1)
         self.partes[pos:pos] = [" " + n.strip() for n in nuevas]
 
     def poner(self, k, valor):
-        """Cambia, añade o (con valor vacío) quita un parámetro sin tocar los demás."""
+        """Change, add or (with an empty value) remove one parameter, leaving the rest alone."""
         i = self._indices(k)
         if i and valor:
             izq, der = self.partes[i[0]].split("=", 1)
@@ -502,13 +537,16 @@ class Entrada:
             self._insertar([f"{k}={valor}"])
 
     def _es_stage(self, i):
+        """Tell whether the part at a position is a stage path."""
         p = self.partes[i].strip().lower()
         return i > 0 and "=" not in p and p.endswith(".def")
 
     def stages(self):
+        """Return the stages where this character is fought."""
         return [self.partes[i].strip() for i in range(len(self.partes)) if self._es_stage(i)]
 
     def poner_stages(self, rutas):
+        """Replace the stages of a character; with none, the game picks one at random."""
         if [norm(r) for r in rutas] == [norm(r) for r in self.stages()]:
             return
         self.partes = [p for i, p in enumerate(self.partes)
@@ -516,6 +554,7 @@ class Entrada:
         self._insertar(rutas or ["random"], 1)
 
     def _es_otro(self, i, conocidos):
+        """Tell whether a part has no field of its own in the form."""
         p = self.partes[i].strip()
         if not i or not p or p.lower() == "random" or self._es_stage(i):
             return False
@@ -523,16 +562,18 @@ class Entrada:
         return k not in conocidos or self.repetido(k)
 
     def otros(self, conocidos):
+        """Return the parameters without a field of their own, as comma-separated text."""
         return ", ".join(p.strip() for i, p in enumerate(self.partes) if self._es_otro(i, conocidos))
 
     def poner_otros(self, s, conocidos):
+        """Replace the parameters without a field of their own with the given text."""
         if s.strip() == self.otros(conocidos):
             return
         self.partes = [p for i, p in enumerate(self.partes) if not self._es_otro(i, conocidos)]
         self._insertar([p for p in trocear("x," + s)[1:] if p.strip()])
 
     def orders(self):
-        """{modo: order} tal como lo reparte el juego; Supervivencia no usa 'order'."""
+        """Return {mode: order} as the game deals it out; Survival does not use 'order'."""
         res = {"default": 1, "survival": 1}
         for p in self.partes[1:]:
             k = clave(p) or ""
@@ -543,27 +584,33 @@ class Entrada:
 
 
 class Slot:
-    """Varias entradas en una sola casilla."""
+    """Several entries that share a single cell."""
 
     def __init__(self, sangria="", cola="", eol=""):
+        """Create an empty slot with the layout of its opening line."""
         self.sangria, self.cola, self.eol = sangria, cola, eol
         self.hijos, self.cierre = [], (sangria, "", eol)
         self.original = self.firma = None
 
     def entradas(self):
+        """Return the entries of the slot, without its comments."""
         return [h for h in self.hijos if isinstance(h, Entrada)]
 
     @property
     def activa(self):
+        """Whether at least one of its entries is enabled."""
         return any(e.activa for e in self.entradas())
 
     def _firma(self):
+        """Return the current lines of its children, used to detect changes."""
         return [l for h in self.hijos for l in h.lineas()]
 
     def sellar(self, lineas):
+        """Remember the original lines so an untouched slot is written back unchanged."""
         self.original, self.firma = lineas, self._firma()
 
     def lineas(self):
+        """Return the lines to write: the original ones unless something has changed."""
         if self.original and self._firma() == self.firma:
             return self.original
         marca = "" if self.activa else MARCA
@@ -573,9 +620,10 @@ class Slot:
 
 
 class Opcion:
-    """Línea '<modo>.maxmatches = ...' de [Options]."""
+    """A '<mode>.maxmatches = ...' line of [Options]."""
 
     def __init__(self, linea, eol, m=None, modo=None):
+        """Read the line from its regex match, or create a mode with the game's default values."""
         self.linea, self.eol, self.nueva = linea, eol, m is None
         if m:
             self.antes, self.modo, self.igual, self.despues = m[1], m[2], m[3], m[5]
@@ -586,13 +634,17 @@ class Opcion:
         self.de_serie = list(self.valores)
 
     def lineas(self):
+        """Return the lines to write; a default that was never in the file is left out."""
         if self.valores == self.de_serie:
             return [] if self.nueva else [(self.linea, self.eol)]
         return [(self.antes + self.modo + self.igual + ",".join(map(str, self.valores)) + self.despues, self.eol)]
 
 
 def partir(linea):
-    """sangría, activa, cuerpo, cola (espacios y comentario finales)."""
+    """Split a line into (indentation, enabled, body, tail).
+
+    The tail holds the trailing spaces and comment.
+    """
     m = re.match(r"(\s*);\s*desactivado:\s?(.*)$", linea, re.I | re.S)
     sangria, resto = m.groups() if m else re.match(r"(\s*)(.*)$", linea, re.S).groups()
     cuerpo = resto.split(";", 1)[0].rstrip()
@@ -600,6 +652,10 @@ def partir(linea):
 
 
 def leer_nodos(lineas):
+    """Turn the lines of a section into Texto, Entrada and Slot nodes.
+
+    An unclosed slot is accepted, and the loose lines after it are kept out of it.
+    """
     nodos, slot, crudas = [], None, []
     for linea, eol in lineas:
         sangria, activa, cuerpo, cola = partir(linea)
@@ -628,7 +684,7 @@ def leer_nodos(lineas):
         if fin:
             slot.sellar(crudas)
             slot = None
-    if slot:  # sin cerrar: las líneas sueltas del final no son del slot
+    if slot:  # unclosed: the loose lines at the end are not part of the slot
         sueltas = []
         while slot.hijos and isinstance(slot.hijos[-1], Texto):
             sueltas.insert(0, slot.hijos.pop())
@@ -639,13 +695,17 @@ def leer_nodos(lineas):
 
 
 class SelectDef:
+    """Editable model of select.def that keeps untouched lines byte for byte."""
+
     def __init__(self, datos):
+        """Split the file into sections and parse the ones the manager can edit."""
         self.datos = datos
         self.eol = "\r\n" if b"\r\n" in datos else "\n"
-        self.bloques = []  # [nombre de sección o None, nodos]
+        self.bloques = []  # [section name or None, nodes]
         nombre, lineas = None, []
 
         def cerrar():
+            """Parse the lines gathered for the current section and store it as a block."""
             tipo = (nombre or "").split(".")[-1]
             if tipo in ("characters", "extrastages"):
                 nodos = leer_nodos(lineas)
@@ -671,34 +731,38 @@ class SelectDef:
         cerrar()
 
     def bytes(self):
+        """Return the whole file as it would be written to disk."""
         lineas = [l for _, nodos in self.bloques for n in nodos for l in n.lineas()]
         res = "".join(t + (eol or (self.eol if i < len(lineas) - 1 else ""))
                       for i, (t, eol) in enumerate(lineas))
         return res.encode("utf-8", "surrogateescape")
 
     def sucio(self):
+        """Tell whether there are unsaved changes."""
         return self.bytes() != self.datos
 
     def nodos(self, seccion):
+        """Return the nodes of a section, or raise ErrorGestor if the file lacks it."""
         for nombre, nodos in self.bloques:
             if nombre == seccion:
                 return nodos
         raise ErrorGestor(tr("select.def no tiene la sección [{}].", seccion))
 
     def visibles(self, seccion):
+        """Return the nodes of a section without comments and blank lines."""
         return [n for n in self.nodos(seccion) if not isinstance(n, Texto)]
 
     def entradas(self, seccion):
-        """Todas las entradas, también dentro de slots y en secciones por idioma."""
+        """Yield every entry, including those inside slots and in per-language sections."""
         for nombre, nodos in self.bloques:
             if nombre and nombre.split(".")[-1] == seccion:
                 for n in nodos:
                     yield from (n.entradas() if isinstance(n, Slot) else [n] if isinstance(n, Entrada) else [])
 
-    # ---- cambios de estructura
+    # ---- structural changes
 
     def _lugar(self, seccion, nodo):
-        """(lista que lo contiene, slot o None)"""
+        """Return (list that contains the node, its slot or None)."""
         nodos = self.nodos(seccion)
         for n in nodos:
             if n is nodo:
@@ -709,10 +773,14 @@ class SelectDef:
 
     @staticmethod
     def _pos(lista, nodo):
+        """Return the position of a node in a list, comparing by identity."""
         return next(i for i, n in enumerate(lista) if n is nodo)
 
     def _raices(self, seccion, elegidos):
-        """Quita los hijos cuyo slot también está elegido y ordena como en el archivo."""
+        """Return the chosen nodes in file order.
+
+        Children are dropped when their own slot is chosen too.
+        """
         ids, res = {id(n) for n in elegidos}, []
         for n in self.visibles(seccion):
             if id(n) in ids:
@@ -722,7 +790,10 @@ class SelectDef:
         return res
 
     def insertar(self, seccion, decls):
-        """Al final, pero antes de los 'randomselect' que cierran la lista."""
+        """Add new entries at the end, but before any closing 'randomselect'.
+
+        Characters get ', random' so that the game picks their stage.
+        """
         nodos = self.nodos(seccion)
         pos = len(nodos)
         while pos and isinstance(nodos[pos - 1], Texto):
@@ -739,7 +810,7 @@ class SelectDef:
         return nuevas
 
     def desplazar(self, seccion, elegidos, paso):
-        """Sube (-1) o baja (+1) una posición; los comentarios no se mueven."""
+        """Move the chosen nodes up (-1) or down (+1) one place; comments do not move."""
         ids, listas = {id(n) for n in self._raices(seccion, elegidos)}, {}
         for n in self._raices(seccion, elegidos):
             lista, _ = self._lugar(seccion, n)
@@ -756,7 +827,7 @@ class SelectDef:
                 lista[i] = n
 
     def _limpiar(self, seccion, tocados):
-        """Un slot con menos de dos entradas deja de ser slot."""
+        """Dissolve the given slots that are left with fewer than two entries."""
         nodos = self.nodos(seccion)
         for s in tocados:
             if len(s.entradas()) < 2 and any(n is s for n in nodos):
@@ -766,15 +837,16 @@ class SelectDef:
                 nodos[i:i + 1] = s.hijos
 
     def _sacar(self, seccion, nodo):
+        """Take a node out of its list and return the slot it was in, as a list."""
         lista, slot = self._lugar(seccion, nodo)
         del lista[self._pos(lista, nodo)]
         return [slot] if slot else []
 
     def mover(self, seccion, nodo, destino, donde):
-        """Coloca un nodo 'antes', 'despues' o 'dentro' (al principio de un slot)."""
+        """Place a node 'antes' (before), 'despues' (after) or 'dentro' (first in a slot) of another."""
         if nodo is destino or isinstance(nodo, Slot) and any(h is destino for h in nodo.hijos):
             return
-        libre = isinstance(nodo, Entrada) and not nodo.especial  # puede entrar en un slot
+        libre = isinstance(nodo, Entrada) and not nodo.especial  # allowed inside a slot
         lista, slot = self._lugar(seccion, destino)
         if slot and not libre:
             destino, slot = slot, None
@@ -792,7 +864,10 @@ class SelectDef:
         self._limpiar(seccion, tocados)
 
     def juntar(self, seccion, nodo, destino):
-        """Mete un nodo (o todo lo de un slot) en el slot de destino, creándolo si hace falta."""
+        """Put a node, or everything in a slot, into the target's slot.
+
+        The slot is created if the target is not in one yet.
+        """
         entradas = nodo.entradas() if isinstance(nodo, Slot) else [nodo]
         nodos = self.nodos(seccion)
         _, padre = self._lugar(seccion, destino)
@@ -815,6 +890,10 @@ class SelectDef:
         self._limpiar(seccion, tocados)
 
     def agrupar(self, seccion, elegidos):
+        """Group the chosen entries in one slot and return it.
+
+        The first chosen slot is reused; otherwise a new one is created.
+        """
         raices = self._raices(seccion, elegidos)
         entradas = [e for n in raices for e in (n.entradas() if isinstance(n, Slot) else [n])]
         if any(e.especial for e in entradas):
@@ -842,6 +921,7 @@ class SelectDef:
         return slot
 
     def separar(self, seccion, elegidos):
+        """Dissolve the chosen slots, or take the chosen entries out of theirs."""
         nodos, tocados, hecho = self.nodos(seccion), [], False
         for n in reversed(self._raices(seccion, elegidos)):
             if isinstance(n, Slot):
@@ -862,7 +942,10 @@ class SelectDef:
             raise ErrorGestor(tr("Elige un slot, o algo que esté dentro de uno, para separarlo."))
 
     def activar(self, seccion, elegidos, activa):
-        """Lo añadido y aún sin guardar se quita del todo; el resto queda comentado."""
+        """Enable or disable the chosen nodes.
+
+        Entries added but not saved yet are removed; the others are commented out.
+        """
         tocados = []
         for n in self._raices(seccion, elegidos):
             for e in (n.entradas() if isinstance(n, Slot) else [n]):
@@ -875,7 +958,7 @@ class SelectDef:
     # ---- [Options]
 
     def opciones(self):
-        """Última línea de cada modo; los que falten salen con el valor de serie del juego."""
+        """Return the last line of each mode; missing ones appear with the game's defaults."""
         nodos = self.nodos("options")
         ya = {n.modo.lower(): n for n in nodos if isinstance(n, Opcion)}
         for modo in MODOS:
@@ -886,6 +969,7 @@ class SelectDef:
         return [ya[m] for m in MODOS] + [o for m, o in ya.items() if m not in MODOS]
 
     def guardado(self, datos):
+        """Take the given bytes as saved, so no entry counts as new any more."""
         self.datos = datos
         for seccion in ("characters", "extrastages"):
             for e in self.entradas(seccion):
@@ -893,14 +977,17 @@ class SelectDef:
 
 
 def reparto(opcion, tablas):
-    """De qué reparto de order (default, survival…) saca los rivales un modo."""
+    """Return which order table (default, survival...) a mode draws its opponents from."""
     modo = opcion.modo.lower().split(".")[-1]
     claves = ["arcade" if modo == "team" else modo, "survival" if "survival" in modo else "arcade"]
     return next((k for k in claves if tablas.get(k)), "default")
 
 
 def orders_que_salen(opcion, tablas):
-    """Los order de los que ese modo llega a sacar rivales; tras uno sin límite (-1) ya no hay más."""
+    """Return the orders a mode really draws opponents from.
+
+    Nothing comes after an order without limit (-1).
+    """
     tabla, res = tablas.get(reparto(opcion, tablas), {}), set()
     for order, pide in enumerate(opcion.valores, 1):
         if pide and pide >= -1 and tabla.get(order):
@@ -911,7 +998,10 @@ def orders_que_salen(opcion, tablas):
 
 
 def combates(opcion, tablas):
-    """Cuántos combates salen de verdad. tablas: {modo: {order: nº de personajes}}"""
+    """Return (how many matches are really played, warnings).
+
+    'tablas' is {mode: {order: number of characters}}.
+    """
     modo = opcion.modo.lower().split(".")[-1]
     tabla = tablas.get(reparto(opcion, tablas), {})
     equipo = 2 if modo == "team" else 1
@@ -930,9 +1020,10 @@ def combates(opcion, tablas):
     return (tr("1 combate") if total == 1 else tr("{} combates", total)) + tr(" (equipos de 2)") * (equipo == 2), avisos
 
 
-# ---------------------------------------------------------------- imágenes .sff
+# ---------------------------------------------------------------- .sff images
 
 def _rle8(d, total):
+    """Decompress an RLE8 sprite of an .sff v2 file, up to the given number of pixels."""
     p, i = bytearray(), 0
     while len(p) < total and i < len(d):
         c = d[i]
@@ -946,6 +1037,7 @@ def _rle8(d, total):
 
 
 def _rle5(d, total):
+    """Decompress an RLE5 sprite of an .sff v2 file, up to the given number of pixels."""
     p, i = bytearray(), 0
     while len(p) < total and i + 1 < len(d):
         veces, n, color = d[i], d[i + 1] & 0x7F, 0
@@ -962,6 +1054,7 @@ def _rle5(d, total):
 
 
 def _lz5(d, total):
+    """Decompress an LZ5 sprite of an .sff v2 file, up to the given number of pixels."""
     p, i, reciclado, bits = bytearray(), 1, 0, 0
     control, paso = d[0], 0
     while len(p) < total and i < len(d):
@@ -995,6 +1088,7 @@ def _lz5(d, total):
 
 
 def _pcx(d, ancho, alto):
+    """Decode an 8-bit PCX image into width x height colour indices."""
     bpl = struct.unpack_from("<H", d, 66)[0]
     if d[2] != 1:
         p = bytearray(d[128:128 + bpl * alto])
@@ -1004,7 +1098,7 @@ def _pcx(d, ancho, alto):
             c = d[i]
             i += 1
             if c >= 0xC0 and i < len(d):
-                # una repetición no pasa de una línea a la siguiente
+                # a run never continues on the next line
                 p += d[i:i + 1] * min(c & 0x3F, bpl - len(p) % bpl)
                 i += 1
             else:
@@ -1013,15 +1107,17 @@ def _pcx(d, ancho, alto):
 
 
 def _trozo(tipo, d):
+    """Build a PNG chunk: length, type, data and checksum."""
     return struct.pack(">I", len(d)) + tipo + d + struct.pack(">I", zlib.crc32(tipo + d))
 
 
 def _paleta_png(rgb):
-    return _trozo(b"PLTE", rgb) + _trozo(b"tRNS", b"\0")  # el color 0 es transparente
+    """Build the PNG palette chunks for 768 RGB bytes, with colour 0 transparent."""
+    return _trozo(b"PLTE", rgb) + _trozo(b"tRNS", b"\0")  # colour 0 is transparent
 
 
 def _png(ancho, alto, tipo, pixeles, paleta=b""):
-    """PNG de 8 bits: tipo 3 indexado, 2 RGB, 6 RGBA."""
+    """Build an 8-bit PNG. Type 3 is indexed, 2 is RGB and 6 is RGBA."""
     fila = ancho * {3: 1, 2: 3, 6: 4}[tipo]
     datos = b"".join(b"\0" + bytes(pixeles[y * fila:(y + 1) * fila]).ljust(fila, b"\0") for y in range(alto))
     return (b"\x89PNG\r\n\x1a\n" + _trozo(b"IHDR", struct.pack(">IIBBBBB", ancho, alto, 8, tipo, 0, 0, 0))
@@ -1029,13 +1125,18 @@ def _png(ancho, alto, tipo, pixeles, paleta=b""):
 
 
 def _sff1(d, pedidos, fondo, crudo=False):
+    """Read a sprite from an .sff v1 file, as PNG or, with 'crudo', as raw data.
+
+    'pedidos' are the (group, number) pairs to try in order. With 'fondo', the biggest sprite is used if none
+    exists. Raw data is (width, height, axis x, axis y, pixels, palette).
+    """
     cabeceras, paletas, pal = [], [], None
     pos = struct.unpack_from("<I", d, 24)[0]
     total = struct.unpack_from("<I", d, 20)[0]
     while 0 < pos <= len(d) - 32 and len(cabeceras) < total:
         sig, largo, ejex, ejey, g, n, enlace, misma = struct.unpack_from("<IIhhHHHB", d, pos)
         ini = pos + 32
-        fin = min(len(d), sig if sig > ini else len(d))  # 'largo' no siempre es fiable
+        fin = min(len(d), sig if sig > ini else len(d))  # 'largo' (the length) is not always right
         if largo and not misma and fin - ini > 896:
             pal = fin - 768
         cabeceras.append((g, n, ini, fin, largo, enlace, ejex, ejey))
@@ -1045,6 +1146,7 @@ def _sff1(d, pedidos, fondo, crudo=False):
         pos = sig
 
     def medidas(i):
+        """Return the (width, height) written in the PCX header of a sprite."""
         ini, largo = cabeceras[i][2], cabeceras[i][4]
         if not largo or ini + 128 > len(d):
             return 0, 0
@@ -1057,7 +1159,7 @@ def _sff1(d, pedidos, fondo, crudo=False):
     else:
         if not fondo or not cabeceras:
             return None
-        # la capa con más datos es la que tiene más dibujo
+        # the layer with the most data is the one with the most drawing
         i = max(range(len(cabeceras)), key=lambda i: cabeceras[i][3] - cabeceras[i][2] if cabeceras[i][4] else 0)
     ejes = cabeceras[i][6:]
     for _ in range(20):
@@ -1073,6 +1175,10 @@ def _sff1(d, pedidos, fondo, crudo=False):
 
 
 def _sff2(d, pedidos, fondo, crudo=False):
+    """Read a sprite from an .sff v2 file, as PNG or, with 'crudo', as raw data.
+
+    It takes the same arguments as _sff1; the raw palette is None when the pixels are a PNG with its own colours.
+    """
     s_pos, s_num, p_pos, p_num, l_pos, _, t_pos, _ = struct.unpack_from("<8I", d, 36)
     sprites = [struct.unpack_from("<HHHHhhHBBIIHH", d, s_pos + 28 * i) for i in range(s_num)]
     for par in pedidos:
@@ -1116,7 +1222,7 @@ def _sff2(d, pedidos, fondo, crudo=False):
         return ancho, alto, *ejes, bytes(datos), rgb
     if formato in (11, 12):
         return bytes(datos[4:])
-    if formato == 10:  # PNG cuya paleta buena es la del .sff
+    if formato == 10:  # PNG whose valid palette is the one in the .sff
         png, res, i = datos[4:], b"\x89PNG\r\n\x1a\n", 8
         while i + 8 <= len(png):
             n = struct.unpack_from(">I", png, i)[0]
@@ -1136,19 +1242,22 @@ def _sff2(d, pedidos, fondo, crudo=False):
 
 
 def sprite_png(d, pedidos, fondo=False):
-    """PNG del primer (grupo, número) que haya en un .sff; con fondo, si no hay ninguno, la capa principal."""
+    """Return the first (group, number) found in an .sff as PNG, or None.
+
+    With 'fondo', the main layer is used when none of them exists.
+    """
     try:
         if d[:11] != b"ElecbyteSpr":
             return None
         return (_sff1 if d[15] == 1 else _sff2)(d, pedidos, fondo)
     except (struct.error, IndexError, ValueError):
-        return None  # archivo dañado: se pinta el nombre
+        return None  # damaged file: its name is drawn instead
 
 
-# ---------------------------------------------------------------- vista previa de stages
+# ---------------------------------------------------------------- stage previews
 
 def _leer_png(d):
-    """(ancho, alto, canales, píxeles) de un PNG de 8 bits sin entrelazar, o None."""
+    """Decode a non-interlaced 8-bit PNG into (width, height, channels, pixels), or None."""
     ancho, alto, bits, tipo, _, _, entrelazado = struct.unpack_from(">IIBBBBB", d, 16)
     canales = {2: 3, 3: 1, 6: 4}.get(tipo)
     if bits != 8 or entrelazado or not canales:
@@ -1183,7 +1292,7 @@ def _leer_png(d):
 
 
 def _planos(d, par):
-    """(ancho, alto, eje x, eje y, rojo, verde, azul, máscara) de un sprite, o None."""
+    """Return (width, height, axis x, axis y, red, green, blue, mask) of a sprite, or None."""
     try:
         s = (_sff1 if d[15] == 1 else _sff2)(d, (par,), False, True)
         if not s:
@@ -1205,7 +1314,7 @@ def _planos(d, par):
 
 
 def _capas(datos):
-    """([secciones BG en orden], {acción: primer fotograma}) de un stage."""
+    """Read the layers of a stage: ([BG sections in order], {action: first frame})."""
     capas, acciones, actual, accion = [], {}, None, None
     for linea in texto(datos).splitlines():
         sec = nombre_seccion(linea)
@@ -1229,6 +1338,7 @@ def _capas(datos):
 
 
 def _numeros(s):
+    """Parse comma-separated numbers, stopping at the first one that is not valid."""
     res = []
     for x in (s or "").split(","):
         try:
@@ -1239,12 +1349,16 @@ def _numeros(s):
 
 
 def _dos(s, a=0.0, b=0.0):
+    """Return the first two numbers of a text, with defaults for the missing ones."""
     n = _numeros(s)
     return (n[0] if n else a), (n[1] if len(n) > 1 else b)
 
 
 def componer(datos, d, sff):
-    """(ancho, alto, píxeles RGB) con el fondo de un stage tal como se ve al empezar, o None."""
+    """Draw a stage background as it looks when a match starts.
+
+    Returns (width, height, RGB pixels), or None if it has no 2D layers to draw.
+    """
     info_st = d.get("stageinfo", {})
     ancho, alto = (int(x) for x in _dos(info_st.get("localcoord"), 320, 240))
     if not (160 <= ancho <= 4096 and 120 <= alto <= 4096):
@@ -1252,7 +1366,7 @@ def componer(datos, d, sff):
     ex, ey = _dos(",".join((info_st.get("xscale") or "1", info_st.get("yscale") or "1")), 1, 1)
     if info_st.get("hires") == "1":
         ex, ey = ex / 2, ey / 2
-    # Encuadre apaisado (2,4:1, como las miniaturas de serie), algo más ancho que la pantalla
+    # Wide framing (2.4:1, like the stock thumbnails), slightly wider than the screen
     h = int(alto * .83)
     w = int(h * 2.4)
     x0, y0 = (ancho - w) // 2, int(alto * .14)
@@ -1293,11 +1407,15 @@ def componer(datos, d, sff):
         izq, arr = round((px - ejex) * ex + ancho / 2) - x0, round((py - ejey) * ey) - y0
         tx, ty = (int(t) for t in _dos(c.get("tile")))
         sx, sy = _dos(c.get("tilespacing"))
-        if tipo == "anim" and sx:  # en las animaciones es el paso completo
+        if tipo == "anim" and sx:  # for animations it is the full step
             sx, sy = sx - sw, (sy - sh if sy else 0)
         pasox, pasoy = max(1, round((sw + sx) * ex)), max(1, round((sh + sy) * ey))
 
         def copias(t, ini, paso, largo, total):
+            """Return the positions of a layer's copies along one axis.
+
+            t is its 'tile' value: 1 repeats it without end, other values are a count.
+            """
             if t == 1:
                 ini -= -(-(ini + largo) // paso) * paso
                 return range(ini, total, paso)
@@ -1333,7 +1451,7 @@ def componer(datos, d, sff):
         pintadas += 1
     if not pintadas:
         return None
-    # Si el fondo no llega a los lados, se encuadra solo lo que se ve en pantalla
+    # If the background does not reach the sides, frame only what the screen shows
     lado = max(0, (w - ancho) // 2)
     medio = [t.to_bytes(w, "big") for t in tapado]
     vacio = sum(f[:lado].count(0) + f[w - lado:].count(0) for f in medio) if lado else 0
@@ -1343,7 +1461,7 @@ def componer(datos, d, sff):
         ox, oy, w, h = lado, h - nh, ancho, nh
     fw = ancho * 3 // 4
     fh = fw * 5 // 12
-    # Cada píxel de salida es la media de 2 x 2 muestras
+    # Each output pixel is the average of 2 x 2 samples
     xa, xb = ([ox + int((i + f) * w / fw) for i in range(fw)] for f in (.25, .75))
     salida = bytearray(fw * fh * 3)
     for n, canal in enumerate(lienzo):
@@ -1355,13 +1473,17 @@ def componer(datos, d, sff):
 
 
 def _a_256(rgb):
-    """(índices, paleta) con 255 colores; el 0 queda libre porque el juego lo hace transparente."""
+    """Reduce RGB pixels to (indices, palette) with at most 255 colours (median cut).
+
+    Index 0 stays free because the game draws it as transparent.
+    """
     cuenta = {}
     pixeles = list(zip(rgb[0::3], rgb[1::3], rgb[2::3]))
     for p in pixeles:
         cuenta[p] = cuenta.get(p, 0) + 1
 
     def medir(caja):
+        """Return (priority, widest channel, colours) of a box of colours."""
         rangos = [max(c[i] for c in caja) - min(c[i] for c in caja) for i in range(3)]
         eje = rangos.index(max(rangos))
         return rangos[eje] * sum(cuenta[c] for c in caja) ** .5 if len(caja) > 1 else 0, eje, caja
@@ -1387,6 +1509,7 @@ def _a_256(rgb):
 
 
 def _a_pcx(ancho, alto, pix, paleta):
+    """Encode 8-bit indexed pixels as a PCX file with its palette."""
     bpl = ancho + ancho % 2
     sal = bytearray(struct.pack("<BBBB4H2H", 10, 5, 1, 8, 0, 0, ancho - 1, alto - 1, ancho, alto))
     sal += bytes(49) + b"\x01" + struct.pack("<HH", bpl, 1)
@@ -1405,13 +1528,13 @@ def _a_pcx(ancho, alto, pix, paleta):
 
 
 def anadir_sprite(d, par, ancho, alto, rgb):
-    """El mismo .sff con un sprite más al final; los que ya había no se tocan."""
+    """Return the same .sff with one more sprite at the end; existing ones are untouched."""
     if d[15] == 1:
         total, pos = struct.unpack_from("<I", d, 20)[0], struct.unpack_from("<I", d, 24)[0]
         for _ in range(total - 1):
             pos = struct.unpack_from("<I", d, pos)[0]
         sig, largo = struct.unpack_from("<II", d, pos)
-        # El motor mide el último sprite hasta el siguiente: el nuevo va justo donde acaba
+        # The engine measures a sprite up to the next one, so the new one goes right where the last ends
         fin = sig if pos + 32 < sig <= len(d) else min(len(d), pos + 32 + largo)
         pcx = _a_pcx(ancho, alto, *_a_256(rgb))
         res = bytearray(d[:fin])
@@ -1433,10 +1556,10 @@ def anadir_sprite(d, par, ancho, alto, rgb):
     return bytes(res)
 
 
-# ---------------------------------------------------------------- canciones
+# ---------------------------------------------------------------- songs
 
 def _trama_mp3(d, i):
-    """Largo de la trama MP3 que empieza en i, o 0 si ahí no hay ninguna."""
+    """Return the length of the MP3 frame that starts at i, or 0 if there is none."""
     if i + 4 > len(d) or d[i] != 0xFF or d[i + 1] & 0xE6 != 0xE2 or d[i + 1] & 0x18 == 8:
         return 0
     v1, rate, hz = d[i + 1] & 0x18 == 0x18, d[i + 2] >> 4, d[i + 2] >> 2 & 3
@@ -1449,13 +1572,13 @@ def _trama_mp3(d, i):
 
 
 def es_audio(p):
-    """¿Lo que hay dentro del archivo es de verdad el audio que dice su extensión?"""
+    """Tell whether a file really holds the audio its extension claims."""
     ext = p.suffix.lower()
     with open(p, "rb") as f:
         d = f.read(2048)
         if ext == ".mp3":
             ini = 0
-            while d[:3] == b"ID3" and len(d) >= 10:  # etiquetas y carátula van antes del sonido
+            while d[:3] == b"ID3" and len(d) >= 10:  # tags and cover come before the sound
                 ini += 10 + sum((b & 127) << 7 * (3 - n) for n, b in enumerate(d[6:10])) + 10 * (d[5] >> 4 & 1)
                 f.seek(ini)
                 d = f.read(2048)
@@ -1464,7 +1587,7 @@ def es_audio(p):
             i = d.find(b"\xff")
             while i >= 0:
                 j = i
-                for _ in range(3):  # tres tramas seguidas: no es casualidad
+                for _ in range(3):  # three frames in a row: not a coincidence
                     largo = _trama_mp3(d, j)
                     if not largo:
                         break
@@ -1486,10 +1609,10 @@ PAUSADA = b";sin musica propia: "
 
 
 def pausar_propia(datos, pausar):
-    """Desactiva (o reactiva) los ajustes de la música propia, vacía, de un stage.
+    """Disable (or enable again) the settings of a stage's own, empty music.
 
-    El juego sortea entre la propia y la extra, y cuenta como canción hasta una línea
-    vacía o de volumen: sin esto, la música extra suena solo a veces.
+    The game draws lots between the stage's own music and the extra one, and even an empty or volume line counts as
+    a song. Without this, the extra music only plays sometimes.
     """
     lineas, dentro = datos.splitlines(keepends=True), False
     for i, l in enumerate(lineas):
@@ -1504,20 +1627,23 @@ def pausar_propia(datos, pausar):
     return b"".join(lineas)
 
 
-# ---------------------------------------------------------------- archivos comprimidos
+# ---------------------------------------------------------------- archives
 
 COMPRIMIDOS = {".zip", ".7z", ".rar"}
 NO_COPIAR = {".exe", ".bat", ".com", ".scr", ".pif", ".vbs", ".js", ".ps1", ".lnk", ".msi", ".dll", ".url"}
 
 
 def limpiar_nombre(s, prohibidos=r'<>:"/\|?*,;#='):
-    """Un nombre de archivo o carpeta que admitan Windows y el juego."""
+    """Return a file or folder name that both Windows and the game accept."""
     s = re.sub(rf"[{re.escape(prohibidos)}\x00-\x1f]", " ", s)
     return re.sub(r"\s+", " ", s).strip(" .")
 
 
 def descomprimir(ruta, destino):
-    """Extrae un .zip, .7z o .rar en una carpeta vacía."""
+    """Extract a .zip, .7z or .rar file into an empty folder.
+
+    Anything that would point outside that folder is deleted.
+    """
     with open(ruta, "rb") as f:
         firma = f.read(512)
     if firma.lstrip()[:1] == b"<":
@@ -1528,7 +1654,7 @@ def descomprimir(ruta, destino):
             with zipfile.ZipFile(ruta) as z:
                 z.extractall(destino)
             hecho = True
-        except NotImplementedError:  # compresión que Python no conoce
+        except NotImplementedError:  # compression method unknown to Python
             pass
         except (RuntimeError, zipfile.BadZipFile, zlib.error, EOFError, ValueError):
             raise ErrorGestor(tr("No se puede abrir {}: está dañado o tiene contraseña.", ruta.name)) from None
@@ -1550,7 +1676,7 @@ def descomprimir(ruta, destino):
         if r.returncode:
             raise ErrorGestor(tr("No se puede abrir {}: está dañado o tiene contraseña.", ruta.name)
                               + ("" if siete else "\n\n" + tr("Con 7-Zip instalado se abren más formatos.")))
-    # Nada de lo extraído puede apuntar fuera de la carpeta
+    # Nothing extracted may point outside the folder
     base = destino.resolve()
     for p in list(destino.rglob("*")):
         if p.is_symlink() or not p.resolve().is_relative_to(base):
@@ -1558,7 +1684,11 @@ def descomprimir(ruta, destino):
 
 
 def extraer(rutas, destino, sirve):
-    """Extrae varios comprimidos, cada uno en su carpeta; si solo traen otros comprimidos, también esos."""
+    """Extract several archives, each into its own folder, and return the folders.
+
+    If an archive only holds other archives, those are extracted too. 'sirve' tells whether a file is of the kind
+    being looked for.
+    """
     carpetas = []
     for i, ruta in enumerate(rutas):
         c = destino / str(i) / (limpiar_nombre(ruta.stem) or "x")
@@ -1574,13 +1704,17 @@ def extraer(rutas, destino, sirve):
 
 
 def iguales(a, b):
+    """Tell whether two files have the same content."""
     return a.stat().st_size == b.stat().st_size and a.read_bytes() == b.read_bytes()
 
 
-# ---------------------------------------------------------------- disco
+# ---------------------------------------------------------------- disk
 
 class Gestor:
+    """Everything the manager does on disk, independent of the window."""
+
     def __init__(self, raiz):
+        """Open an Ikemen GO folder; raise ErrorGestor if it has no select.def."""
         self.raiz = Path(raiz)
         self.select = self.raiz / "data" / "select.def"
         if not self.select.is_file():
@@ -1591,12 +1725,15 @@ class Gestor:
         self.escanear()
 
     def recargar(self):
+        """Read select.def from disk again, dropping unsaved changes."""
         self.modelo = SelectDef(self.select.read_bytes())
 
     def rel(self, ruta):
+        """Return a path relative to the game folder, with forward slashes."""
         return Path(ruta).relative_to(self.raiz).as_posix()
 
     def _leer(self, ruta):
+        """Return a parsed .def, cached until the file changes; {} if it cannot be read."""
         try:
             st = ruta.stat()
             marca = (st.st_mtime_ns, st.st_size)
@@ -1607,7 +1744,7 @@ class Gestor:
             return {}
 
     def _leer_zip(self, ruta):
-        """{ruta/dentro.def: contenido} de un zip, y los nombres de todo lo que trae."""
+        """Return ({path/inside.def: contents}, names of all its files) for a zip."""
         try:
             marca = (ruta.stat().st_mtime_ns, ruta.stat().st_size)
             if self._cache.get(ruta, (None,))[0] != marca:
@@ -1623,11 +1760,15 @@ class Gestor:
             return {}, set()
 
     def _zip_de(self, ruta):
+        """Return the zip that a path goes through, or None if it is a loose file."""
         corte = ruta.lower().find(".zip/")
         return self.raiz / ruta[:corte + 4] if corte >= 0 else None
 
     def _defs(self, carpeta, valido):
-        """.def válidos de una carpeta; solo baja de nivel si arriba no hay ninguno."""
+        """Return the valid .def files of a folder as (path, contents).
+
+        Subfolders are only searched when the folder itself has none.
+        """
         try:
             hijos = sorted(carpeta.iterdir(), key=lambda p: p.name.lower())
         except OSError:
@@ -1645,11 +1786,12 @@ class Gestor:
         return res
 
     def _defs_zip(self, ruta, valido):
+        """Return the valid .def files inside a zip as (path, contents)."""
         return [(r, d) for r, d in self._leer_zip(ruta)[0].items() if valido(d)]
 
     def escanear(self):
-        """Lee del disco personajes, stages y canciones."""
-        self._vistos = {}  # lo consultado desde el último escaneo
+        """Read the characters, stages and songs that are on disk."""
+        self._vistos = {}  # lookups since the last scan
         self.motif = self._leer_motif()
         self.chars_disco, self.stages_disco = [], []
         base = self.raiz / "chars"
@@ -1672,15 +1814,16 @@ class Gestor:
         self.canciones_malas = {c: m for c in self.canciones for m in [self.fallo_cancion(self.raiz / c)] if m}
         self.canciones_bien = [c for c in self.canciones if c not in self.canciones_malas]
 
-    # ---- imágenes
+    # ---- images
 
     def _leer_motif(self):
-        """Parrilla e iconos del screenpack activo."""
+        """Read the grid size, skipped cells and icons of the active screenpack."""
         ruta = self._leer(self.raiz / "save" / "config.ini").get("config", {}).get("motif", "") or "data/system.def"
         d = self._leer(self.raiz / ruta.replace("\\", "/"))
         si, sff = d.get("select info", {}), d.get("files", {}).get("spr", "")
 
         def par(k):
+            """Return a 'group, number' setting as a tuple, or None if it is not valid."""
             n = [entero(x) for x in si.get(k, "").split(",")]
             return tuple(n) if len(n) == 2 and None not in n and n[0] >= 0 else None
         saltar = {(int(m[1]), int(m[2])) for k, v in si.items()
@@ -1695,7 +1838,7 @@ class Gestor:
                 "azar": self._sprite(ruta, sff, (par("cell.random.spr"),)) if par("cell.random.spr") else None}
 
     def _sprite(self, ruta_def, nombre, pedidos, fondo=False):
-        """PNG de un sprite del .sff al que apunta un .def, o None."""
+        """Return a sprite of the .sff a .def points to as PNG, or None. Results are cached."""
         nombre = nombre.strip('" ').replace("\\", "/")
         if not nombre:
             return None
@@ -1724,7 +1867,10 @@ class Gestor:
             return None
 
     def imagen(self, decl, base, pedidos, fondo=False):
-        """Retrato de un personaje o miniatura de un stage."""
+        """Return the portrait of a character or the thumbnail of a stage as PNG, or None.
+
+        With 'fondo', a stage without thumbnail gets one drawn from its layers.
+        """
         ruta, d = self.localizar(decl, base)
         if not ruta:
             return None
@@ -1736,7 +1882,7 @@ class Gestor:
         return png
 
     def _sff_de(self, ruta, d):
-        """Ruta del .sff de un stage suelto (no en zip), o None."""
+        """Return the path of a loose (not zipped) stage's .sff, or None."""
         nombre = d.get("bgdef", {}).get("spr", "").strip('" ').replace("\\", "/")
         if not nombre or self._zip_de(ruta):
             return None
@@ -1744,7 +1890,7 @@ class Gestor:
                      for p in [self.raiz / b / nombre] if p.is_file()), None)
 
     def vista_previa(self, ruta, d):
-        """(ancho, alto, RGB) compuesto con las capas del stage, o None si no se puede."""
+        """Return the (width, height, RGB) preview drawn from a stage's layers, or None."""
         p = self._sff_de(ruta, d)
         try:
             if not p or not p.stat().st_size:
@@ -1761,7 +1907,10 @@ class Gestor:
             return None
 
     def stages_sin_vista(self):
-        """[(ruta, .def)] de los stages sueltos cuyo .sff no trae la miniatura que pide el screenpack."""
+        """Return the loose stages whose .sff lacks the thumbnail the screenpack asks for.
+
+        Each one is (path, parsed .def).
+        """
         res, vistos = [], set()
         for ruta, d in self.stages_disco:
             p = self._sff_de(ruta, d)
@@ -1771,7 +1920,7 @@ class Gestor:
         return res
 
     def guardar_vistas(self, elegidos):
-        """Mete la vista previa en el .sff de cada stage; todos o ninguno."""
+        """Add the preview to the .sff of each chosen stage: all of them or none."""
         cambios, par = [], self.motif["vista"]
         for ruta, d in elegidos:
             vista, p = self.vista_previa(ruta, d), self._sff_de(ruta, d)
@@ -1786,7 +1935,7 @@ class Gestor:
         self._guardar_varios(cambios, tr("Vistas previas de {} stages: {}", len(cambios), nombres))
 
     def resolver(self, decl, base):
-        """Rutas relativas (normalizadas) que puede designar una entrada."""
+        """Return the normalised relative paths that an entry may refer to."""
         d = norm(decl)
         if d.endswith(".zip"):
             tronco = d.rsplit("/", 1)[-1][:-4]
@@ -1798,12 +1947,16 @@ class Gestor:
         return [o if o.startswith(base) else base + o for o in opciones] + opciones
 
     def localizar(self, decl, base):
-        """(ruta, contenido) del .def de una entrada, o (None, {}) si no existe."""
+        """Return (path, parsed .def) of an entry, or (None, {}) if it does not exist.
+
+        The answer is remembered until the next scan.
+        """
         if (decl, base) not in self._vistos:
             self._vistos[decl, base] = self._localizar(decl, base)
         return self._vistos[decl, base]
 
     def _localizar(self, decl, base):
+        """Look for an entry on disk, without using what is remembered."""
         for o in self.resolver(decl, base):
             z = self._zip_de(o)
             if z:
@@ -1815,7 +1968,7 @@ class Gestor:
         return None, {}
 
     def falta(self, ruta, d):
-        """Archivos imprescindibles que no están. Si falta alguno, el juego ni arranca."""
+        """Return the essential files that are missing; with any missing, the game won't start."""
         if "files" in d:
             pedidos = [d["files"].get(k) for k in ("sprite", "anim", "cmd", "cns")]
         else:
@@ -1836,7 +1989,7 @@ class Gestor:
         return res
 
     def problema(self, entrada, seccion):
-        """Aviso sobre una entrada que ya está en select.def, o ''."""
+        """Return a warning about an entry already in select.def, or ''."""
         if entrada.especial:
             return ""
         k = ("problema", entrada.decl, seccion)
@@ -1845,34 +1998,42 @@ class Gestor:
         return self._vistos[k]
 
     def _problema(self, entrada, seccion):
+        """Check an entry on disk, without using what is remembered."""
         ruta, d = self.localizar(entrada.decl, "chars/" if seccion == "characters" else "stages/")
         if not ruta:
             return tr("no existe en el disco")
         falta = self.falta(ruta, d)
         return tr("falta {}", ', '.join(falta)) if falta else ""
 
-    # ---- lo que falta en select.def
+    # ---- what is missing in select.def
 
     def _cargados(self, seccion, base):
+        """Return every path the entries of a section may refer to."""
         return {r for e in self.modelo.entradas(seccion) for r in self.resolver(mostrar(e.decl), base)}
 
     @staticmethod
     def _es_principal(ruta):
+        """Tell whether a .def is named after the folder or zip that holds it."""
         partes = ruta.lower().split("/")
         return partes[-1] == re.sub(r"\.zip$", "", partes[-2]) + ".def"
 
     def personajes_nuevos(self):
+        """Return the characters on disk that are not in select.def yet.
+
+        Each one is a dict with its path, entry, name, author, note and missing files. Extra .def files of the same
+        character are noted as variants.
+        """
         cargados, res = self._cargados("characters", "chars/"), []
         for encontrados in self.chars_disco:
             hay_cargado = any(norm(r) in cargados for r, _ in encontrados)
-            # El .def que se llama como su carpeta es el principal
+            # The .def named after its folder is the main one
             for n, (ruta, d) in enumerate(sorted(encontrados, key=lambda e: not self._es_principal(e[0]))):
                 if norm(ruta) in cargados:
                     continue
                 entrada = ruta[len("chars/"):]
                 if self._es_principal(ruta) and not self._zip_de(ruta):
                     entrada = entrada.rsplit("/", 1)[0]
-                if entrada.startswith("["):  # parecería una sección
+                if entrada.startswith("["):  # it would look like a section
                     entrada = "chars/" + entrada
                 principal = self._es_principal(ruta) or not hay_cargado and n == 0
                 res.append({"ruta": ruta, "entrada": entrada, "autor": info(d, "author"),
@@ -1881,6 +2042,10 @@ class Gestor:
         return res
 
     def stages_nuevos(self):
+        """Return the stages on disk that are not in select.def yet, as dicts.
+
+        Those already brought in by a character are noted.
+        """
         cargados = self._cargados("extrastages", "stages/")
         por_personaje = {r for e in self.modelo.entradas("characters") if e.activa
                          and e.leer("includestage") != "0"
@@ -1891,10 +2056,11 @@ class Gestor:
                 for r, d in self.stages_disco if norm(r) not in cargados]
 
     def nuevos(self, seccion):
+        """Return what is on disk but not in the given section of select.def."""
         return self.personajes_nuevos() if seccion == "characters" else self.stages_nuevos()
 
     def anadir(self, seccion, elementos):
-        """Añade a la lista pendiente; no se escribe hasta guardar."""
+        """Add elements to the pending list; nothing is written until saving."""
         for e in elementos:
             if re.search(r"[,;]|\}$", e["entrada"]):
                 raise ErrorGestor(tr("«{}» tiene una coma, un punto y coma o acaba en llave, y el juego no "
@@ -1905,7 +2071,7 @@ class Gestor:
         return self.modelo.insertar(seccion, [e["entrada"] for e in elementos])
 
     def tablas_order(self):
-        """{modo: {order: cuántos personajes}}, como las monta el juego."""
+        """Return {mode: {order: number of characters}}, built as the game does."""
         tablas = {}
         for e in self.rivales():
             for modo, n in e.orders().items():
@@ -1914,12 +2080,15 @@ class Gestor:
         return tablas
 
     def rivales(self):
-        """Los personajes que el juego carga y que pueden tocar de rival."""
+        """Return the characters the game loads and that can be opponents."""
         return [e for e in self.modelo.entradas("characters")
                 if e.activa and not e.especial and self.localizar(e.decl, "chars/")[0]]
 
     def poner_order(self, entradas, k, n):
-        """Cambia el grupo de rivales de varios personajes; 1 es el de serie y no hace falta escribirlo."""
+        """Change the opponent group of several characters.
+
+        'k' is 'order' or 'ordersurvival'; 1 is the default, so it is not written.
+        """
         for e in entradas:
             if e.repetido(k):
                 raise ErrorGestor(tr("«{}» tiene {} escrito dos veces en select.def. Corrígelo a mano.",
@@ -1928,10 +2097,10 @@ class Gestor:
             if e.orders()["survival" if k == "ordersurvival" else "default"] != n:
                 e.poner(k, "" if n == 1 else str(n))
 
-    # ---- música de los stages
+    # ---- stage music
 
     def _buscar_cancion(self, valor, carpeta):
-        """La canción de sound a la que apunta un valor, o None."""
+        """Return the song in the sound folder that a value points to, or None."""
         exts = "|".join(e[1:] for e in sorted(AUDIO, key=len, reverse=True))
         m = re.match(rf"(.*\.(?:{exts}))(?:\s+[-\d\s]*)?$", mostrar(valor).strip(), re.I)
         nombres = {norm(c): c for c in self.canciones}
@@ -1943,7 +2112,7 @@ class Gestor:
         return None
 
     def fallo_cancion(self, p):
-        """Por qué el juego no puede tocar un archivo de música, o ''."""
+        """Return why the game cannot play a music file, or ''."""
         try:
             st = p.stat()
             k = ("audio", p, st.st_mtime_ns, st.st_size)
@@ -1960,7 +2129,10 @@ class Gestor:
         return ""
 
     def musica_param(self, valor, decl, base):
-        """Un valor de music= escrito como lo lee el juego, o ErrorGestor con el motivo."""
+        """Return a music= value written as the game reads it.
+
+        Raises ErrorGestor with the reason if the song would not play.
+        """
         exts = "|".join(e[1:] for e in sorted(AUDIO, key=len, reverse=True))
         m = re.match(rf"(.*\.(?:{exts}))((?:\s+-?\d+){{0,3}})$", valor.strip(), re.I)
         if re.search(r"[,;]", valor):
@@ -1969,7 +2141,7 @@ class Gestor:
         carpeta = ruta.rsplit("/", 1)[0] or "."
         c = self._buscar_cancion(m[1], carpeta) if m else None
         if m and not c and ruta and self._musica_existe(ruta, m[1]):
-            c = m[1]  # está fuera de sound, por ejemplo junto al personaje
+            c = m[1]  # outside sound, e.g. next to the character
         if not c:
             raise ErrorGestor(tr("Esa canción no existe: elígela de la lista. No se aplica hasta corregirlo."))
         fallo = self._musica_fallo(ruta, c) if ruta else self.canciones_malas.get(c)
@@ -1978,7 +2150,7 @@ class Gestor:
         return " ".join([c, *m[2].split()])
 
     def _musica_extra(self):
-        """[(ruta del stage, su .def, valor)] de la música puesta a los stages en select.def."""
+        """Return the music given to stages in select.def: [(stage path, its .def, value)]."""
         res = []
         for e in self.modelo.entradas("extrastages"):
             ruta, d = self.localizar(e.decl, "stages/")
@@ -1988,7 +2160,7 @@ class Gestor:
         return res
 
     def usos_musica(self):
-        """{canción: [stages que la usan]}, en su .def o en select.def."""
+        """Return {song: [stages that use it]}, from their .def or from select.def."""
         usos = {}
         pares = [(r, d, v) for r, d in self.stages_disco for k, x in d.get("music", {}).items()
                  if re.search(r"(^|\.)(bgm|bgmusic|music)$", k) for v in x.split(",")]
@@ -2000,6 +2172,7 @@ class Gestor:
         return usos
 
     def musica_stages(self):
+        """Return the music of each loose stage: its own, the extra one and why it fails."""
         extras = {}
         for ruta, _, v in self._musica_extra():
             c = self._buscar_cancion(v, ruta.rsplit("/", 1)[0])
@@ -2016,7 +2189,7 @@ class Gestor:
         return res
 
     def _musica_fallo(self, ruta_stage, musica):
-        """Por qué no sonará la música puesta (una o varias, con comas), o ''."""
+        """Return why the music set (one or several, with commas) won't play, or ''."""
         carpeta = (self.raiz / ruta_stage).parent
         for m in filter(None, (x.strip() for x in musica.split(","))):
             bases = [carpeta, self.raiz, self.raiz / "data"]
@@ -2027,15 +2200,20 @@ class Gestor:
         return ""
 
     def _musica_existe(self, ruta_stage, musica):
+        """Tell whether the files of the music set are on disk."""
         return self._musica_fallo(ruta_stage, musica) != tr("no existe")
 
     def bucle(self, ruta_stage):
-        """¿Tiene puntos de bucle (en muestras) pensados para la canción anterior?"""
+        """Tell whether a stage has loop points (in samples) meant for its previous song."""
         m = leer_def(pausar_propia((self.raiz / ruta_stage).read_bytes(), False)).get("music", {})
         return any(m.get(k, "") not in ("", "0") for k in
                    ("bgmloopstart", "bgmloopend", "bgm.loopstart", "bgm.loopend"))
 
     def poner_musica(self, ruta_stage, cancion, quitar_bucle=False):
+        """Write a song, or nothing, in the bgmusic line of a stage's .def.
+
+        The line and the [Music] section are created if needed. 'quitar_bucle' also clears the loop points.
+        """
         if re.search(r"[,;#]", cancion):
             raise ErrorGestor(tr("«{}» tiene una coma, un punto y coma o una almohadilla, y el juego no puede "
                                  "leerlo. Cambia el nombre del archivo y pulsa Actualizar.", cancion))
@@ -2082,7 +2260,7 @@ class Gestor:
             self._guardar(ruta, nuevo, tr("Música de {}: {}", ruta_stage, cancion or tr('ninguna')))
 
     def archivo_cancion(self, valor, ruta_stage=""):
-        """El archivo de una música puesta (si son varias, la primera que exista), o None."""
+        """Return the file of the music set (the first one that exists), or None."""
         carpeta = ruta_stage.rsplit("/", 1)[0] if "/" in ruta_stage else "."
         for v in [valor, *valor.split(",")]:
             v = mostrar(v).strip()
@@ -2095,7 +2273,10 @@ class Gestor:
         return None
 
     def nombre_valido(self, cancion):
-        """La misma ruta de sound sin los caracteres que el juego no lee."""
+        """Return the same sound path without the characters the game cannot read.
+
+        A number is added if that name is already taken.
+        """
         *carpetas, nombre = cancion.split("/")
         p = Path(nombre)
         base = "/".join(limpiar_nombre(c) or "x" for c in carpetas)
@@ -2107,7 +2288,7 @@ class Gestor:
         return nueva
 
     def arreglar_cancion(self, cancion):
-        """Cambia el nombre de una canción por uno que el juego lea, y lo actualiza donde se usa."""
+        """Rename a song so the game can read it, and update it wherever it is used."""
         nueva = self.nombre_valido(cancion)
         formas = (cancion, cancion[len("sound/"):], "../" + cancion)
         patron = b"|".join(re.escape(f.encode("utf-8", "surrogateescape")).replace(b"/", rb"[\\/]") for f in formas)
@@ -2120,7 +2301,8 @@ class Gestor:
             if nuevo != datos:
                 cambios.append((p, nuevo))
         if self.modelo.sucio() and any(p == self.select for p, _ in cambios):
-            raise ErrorGestor(tr("select.def usa esta canción y tiene cambios sin guardar. Guárdalos o descártalos antes."))
+            raise ErrorGestor(tr("select.def usa esta canción y tiene cambios sin guardar. "
+                                 "Guárdalos o descártalos antes."))
         (self.raiz / nueva).parent.mkdir(parents=True, exist_ok=True)
         os.rename(self.raiz / cancion, self.raiz / nueva)
         try:
@@ -2131,10 +2313,10 @@ class Gestor:
             raise
         return nueva
 
-    # ---- instalar paquetes descargados
+    # ---- installing downloaded packages
 
     def analizar(self, carpetas):
-        """Personajes y stages que hay en unas carpetas ya extraídas, y dónde iría cada archivo."""
+        """Return the characters and stages in extracted folders, and where each file would go."""
         res, tomados = [], {}
         for c in carpetas:
             archivos = {p.relative_to(c).as_posix().lower(): p for p in sorted(c.rglob("*")) if p.is_file()}
@@ -2153,6 +2335,10 @@ class Gestor:
         return res
 
     def _paquete_personaje(self, c, dir_p, suyos, tomados):
+        """Describe a downloaded character: destination, notes and files to copy.
+
+        If another character has its name, it gets a folder of its own.
+        """
         p, d = min(suyos, key=lambda s: norm(s[0].stem) not in (norm(dir_p.name), norm(dir_p.name.rstrip("~"))))
         nombre = limpiar_nombre(p.stem, r'<>:"/\|?*,;#=[]{}') or "personaje"
         mios = [a for a in sorted(dir_p.rglob("*")) if a.is_file() and a.suffix.lower() not in NO_COPIAR]
@@ -2179,6 +2365,10 @@ class Gestor:
                 "marcar": not nota, "copiar": {f"chars/{libre}/{a.relative_to(dir_p).as_posix()}": a for a in mios}}
 
     def _paquete_stage(self, c, archivos, p, d, adjuntos, tomados):
+        """Describe a downloaded stage: destination, notes and files to copy.
+
+        It includes the sprites, models, attached character and music its .def names.
+        """
         partes = p.relative_to(c).parts
         bajas = [x.lower() for x in partes[:-1]]
         sub = partes[len(bajas) - bajas[::-1].index("stages"):] if "stages" in bajas else partes[-1:]
@@ -2186,9 +2376,11 @@ class Gestor:
         carpeta, origen = destino.rsplit("/", 1)[0], p.parent.relative_to(c).as_posix()
 
         def limpia(ref):
+            """Return the first path of a .def value, without quotes and with '/'."""
             return (ref or "").split(",")[0].strip().strip('"').strip().replace("\\", "/")
 
         def buscar(ref):
+            """Find a referenced file in the package, even if its folders differ."""
             ref = os.path.normpath(ref).replace("\\", "/").lower()
             directo = os.path.normpath(f"{origen}/{ref}").replace("\\", "/").lower()
             base = ref.rsplit("/", 1)[-1]
@@ -2197,7 +2389,7 @@ class Gestor:
                 (a for k, a in archivos.items() if k.rsplit("/", 1)[-1] == base), None)
 
         def lugar(ref, raices=("stages", "sound", "chars")):
-            """Dónde lo buscará el juego, sin salir de sus carpetas."""
+            """Return where the game will look for it, or None if outside its folders."""
             r = os.path.normpath(ref).replace("\\", "/")
             if r.split("/")[0].lower() not in raices:
                 r = os.path.normpath(f"{carpeta}/{r}").replace("\\", "/")
@@ -2210,7 +2402,7 @@ class Gestor:
             a, l = buscar(ref), lugar(ref)
             if a and l:
                 copiar[l] = a
-                if a.suffix.lower() == ".gltf":  # el modelo apunta a otros archivos suyos
+                if a.suffix.lower() == ".gltf":  # the model points to other files of its own
                     try:
                         g3d = json.loads(a.read_bytes())
                         for x in g3d.get("buffers", []) + g3d.get("images", []):
@@ -2227,7 +2419,7 @@ class Gestor:
         if a and l:
             adjuntos.add(a.parent)
             suyos = [a]
-            if a.parent == p.parent:  # todo suelto junto al stage: solo lo que nombra su .def
+            if a.parent == p.parent:  # loose next to the stage: only what its .def names
                 nombres = leer_def(a.read_bytes()).get("files", {}).values()
                 suyos += [x for n in nombres for x in [a.parent / limpia(n)] if limpia(n) and x.is_file()]
             else:
@@ -2263,12 +2455,15 @@ class Gestor:
                 "nota": nota, "posible": not nota, "marcar": not nota, "copiar": copiar}
 
     def analizar_canciones(self, archivos):
-        """Canciones sueltas o extraídas, listas para elegir dónde van."""
+        """Return the loose or extracted songs, ready to choose where they go."""
         return [{"origen": p, "nombre": limpiar_nombre(p.stem) + p.suffix.lower(), "fallo": self.fallo_cancion(p)}
                 for p in archivos if p.suffix.lower() in AUDIO and p.is_file()]
 
     def destinos_canciones(self, items, sub):
-        """[ruta final de cada canción en sound o en una subcarpeta, o None si ya está ahí]."""
+        """Return the final path of each song in sound or a subfolder.
+
+        It is None for a song that is already there.
+        """
         partes = [limpiar_nombre(x) for x in re.split(r"[\\/]", sub)]
         carpeta = "/".join(["sound", *filter(None, partes)])
         res, tomados = [], {}
@@ -2288,7 +2483,10 @@ class Gestor:
         return res
 
     def instalar(self, copiar, descripcion):
-        """Copia archivos nuevos {destino: origen}. No pisa nada; se puede deshacer."""
+        """Copy new files given as {destination: source}.
+
+        Nothing is ever overwritten, and the whole copy can be undone.
+        """
         copia = self.raiz / COPIAS / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         hechos = []
         try:
@@ -2309,26 +2507,31 @@ class Gestor:
             raise
 
     def _quitar_nuevos(self, lista):
+        """Delete installed files and the folders left empty."""
         for x in lista:
             p = self.raiz / x["archivo"]
             p.unlink(missing_ok=True)
-            for c in list(p.relative_to(self.raiz).parents)[:-2]:  # carpetas que se quedan vacías
+            for c in list(p.relative_to(self.raiz).parents)[:-2]:  # folders left empty
                 try:
                     (self.raiz / c).rmdir()
                 except OSError:
                     break
 
-    # ---- escritura
+    # ---- writing
 
     def _con_extra(self, modelo):
-        """Stages (rutas normalizadas) que tienen música extra para todo el combate."""
+        """Return the normalised paths of stages with extra music for the whole match."""
         return {norm(ruta) for e in modelo.entradas("extrastages")
                 for ruta in [self.localizar(e.decl, "stages/")[0]]
-                if ruta and any("=" in p and (clave(p) or "").lower() in ("music", "bgmusic") and p.split("=", 1)[1].strip()
+                if ruta and any("=" in p and (clave(p) or "").lower() in ("music", "bgmusic") and p.split("=",
+                                                                                                          1)[1].strip()
                                 for p in e.partes[1:])}
 
     def _ajustar_propias(self):
-        """[(archivo, contenido)] de los stages que cambian para que su música extra suene siempre."""
+        """Return [(file, contents)] of the stages that must change for their extra music.
+
+        Their own empty music is disabled so that the extra one always plays.
+        """
         extra, res = self._con_extra(self.modelo), []
         for ruta, _ in self.stages_disco:
             if self._zip_de(ruta):
@@ -2344,6 +2547,10 @@ class Gestor:
         return res
 
     def guardar_select(self):
+        """Save select.def, and the stages it affects, as a single change.
+
+        Raises ErrorGestor if another program has modified it.
+        """
         m = self.modelo
         if self.select.read_bytes() != m.datos:
             raise ErrorGestor(tr("select.def ha cambiado por otro lado desde que se abrió aquí, así que no lo "
@@ -2360,7 +2567,7 @@ class Gestor:
             m.guardado(nuevo)
 
     def _guardar(self, ruta, nuevo, descripcion):
-        """Copia de seguridad del original y escritura atómica."""
+        """Back up the original file and write the new one atomically."""
         marca = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         copia = self.raiz / COPIAS / marca
         copia.mkdir(parents=True)
@@ -2372,7 +2579,10 @@ class Gestor:
         self._escribir(ruta, nuevo)
 
     def _guardar_varios(self, cambios, descripcion, extra=None):
-        """Como _guardar, con varios archivos en un solo cambio que se deshace de una vez."""
+        """Save several files as a single change that is undone at once.
+
+        If one fails, those already written are restored. 'extra' is added to info.json.
+        """
         copia = self.raiz / COPIAS / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         copia.mkdir(parents=True)
         lista = []
@@ -2394,11 +2604,13 @@ class Gestor:
 
     @staticmethod
     def _escribir(ruta, datos):
+        """Write a file through a temporary one, so it is never left half written."""
         tmp = ruta.with_name(ruta.name + ".tmp")
         tmp.write_bytes(datos)
         os.replace(tmp, ruta)
 
     def ultimo_cambio(self):
+        """Return (folder, info) of the last change not undone yet, or (None, None)."""
         base = self.raiz / COPIAS
         for c in sorted(base.iterdir(), reverse=True) if base.is_dir() else []:
             if (c / "info.json").is_file() and not (c / "deshecho").exists():
@@ -2406,6 +2618,10 @@ class Gestor:
         return None, None
 
     def deshacer(self):
+        """Undo the last change and return its description.
+
+        Raises ErrorGestor, touching nothing, if the files have changed since.
+        """
         copia, datos = self.ultimo_cambio()
         if not copia:
             raise ErrorGestor(tr("No hay ningún cambio que deshacer."))
@@ -2437,33 +2653,40 @@ class Gestor:
         return datos["cambio"]
 
 
-# ---------------------------------------------------------------- escuchar canciones
+# ---------------------------------------------------------------- song playback
 
 class Reproductor:
-    """Toca una canción con el reproductor que trae Windows (MFPlay)."""
+    """Plays a song with the player built into Windows (MFPlay)."""
+
     PARADO, SONANDO, PAUSADO = 1, 2, 3
 
-    class _Valor(ctypes.Structure):  # PROPVARIANT
+    class _Valor(ctypes.Structure):
+        """The PROPVARIANT structure, which MFPlay uses for positions in time."""
+
         _fields_ = [("tipo", ctypes.c_ushort), ("_", ctypes.c_ushort * 3), ("n", ctypes.c_longlong),
                     ("_2", ctypes.c_longlong)]
 
     def __init__(self):
+        """Start with no song open."""
         self.p = None
 
     def _llamar(self, n, *args):
-        """Llama al método n de IMFPMediaPlayer; args: pares (tipo, valor)."""
+        """Call method n of the IMFPMediaPlayer interface.
+
+        'args' are (type, value) pairs.
+        """
         V = ctypes.c_void_p
         tabla = ctypes.cast(ctypes.cast(self.p, ctypes.POINTER(V))[0], ctypes.POINTER(V))
         return ctypes.WINFUNCTYPE(ctypes.c_long, V, *(t for t, _ in args))(tabla[n])(self.p, *(v for _, v in args))
 
     def abrir(self, ruta, volumen):
-        """Empieza a tocar. Devuelve False si Windows no sabe con ese archivo."""
+        """Start playing a file; return False if Windows cannot handle it."""
         self.cerrar()
         V = ctypes.c_void_p
         try:
             ctypes.WinDLL("ole32").CoInitializeEx(None, 2)
             crear = ctypes.WinDLL("mfplay").MFPCreateMediaPlayer
-        except (OSError, AttributeError):  # no es Windows, o no trae el reproductor
+        except (OSError, AttributeError):  # not Windows, or it lacks the player
             return False
         crear.argtypes = [ctypes.c_wchar_p, ctypes.c_int, ctypes.c_uint, V, V, ctypes.POINTER(V)]
         crear.restype = ctypes.c_long
@@ -2478,20 +2701,24 @@ class Reproductor:
         return True
 
     def volumen(self, v):
+        """Set the volume, from 0 to 1."""
         if self.p:
             self._llamar(20, (ctypes.c_float, v))
 
     def pausar(self, si):
+        """Pause the song, or resume it."""
         if self.p:
             self._llamar(4 if si else 3)
 
     def estado(self):
+        """Return the player state: 0, PARADO, SONANDO or PAUSADO."""
         e = ctypes.c_int()
         if self.p:
             self._llamar(13, (ctypes.POINTER(ctypes.c_int), ctypes.byref(e)))
         return e.value
 
     def _tiempo(self, n):
+        """Return, in seconds, the time given by method n of the player."""
         v = self._Valor()
         if self.p:
             self._llamar(n, (ctypes.c_void_p, (ctypes.c_byte * 16)()),
@@ -2499,28 +2726,32 @@ class Reproductor:
         return v.n / 1e7
 
     def posicion(self):
+        """Return the current position in seconds."""
         return self._tiempo(8)
 
     def duracion(self):
+        """Return the length of the song in seconds."""
         return self._tiempo(9)
 
     def ir(self, segundos):
+        """Jump to a position in seconds."""
         if self.p:
             v = self._Valor(tipo=20, n=int(segundos * 1e7))
             self._llamar(7, (ctypes.c_void_p, (ctypes.c_byte * 16)()), (ctypes.POINTER(self._Valor), ctypes.byref(v)))
 
     def cerrar(self):
+        """Shut the player down and release it."""
         if self.p:
             self._llamar(38)
             self._llamar(2)
             self.p = None
 
 
-# ---------------------------------------------------------------- ventana
+# ---------------------------------------------------------------- window
 
 VISIBLE = ["Visible", "Invisible, pero se puede elegir", "Oculto hasta desbloquearlo",
            "Interrogación hasta desbloquearlo"]
-CAMPOS = {  # clave, rótulo, tipo
+CAMPOS = {  # key, label, type
     "characters": [
         ("order", "Order: vacío = 1, 0 = no sale de rival", "numero"),
         ("ordersurvival", "Order en Supervivencia: vacío = 1, 0 = no sale", "numero"),
@@ -2542,6 +2773,7 @@ NOMBRE_MODO = {"arcade": "Arcade", "team": "Arcade por equipos", "timeattack": "
 
 
 def valido(tipo, v):
+    """Tell whether a form value can be written for its field type."""
     if not v:
         return True
     if tipo == "numero":
@@ -2552,6 +2784,7 @@ def valido(tipo, v):
 
 
 def leer_ajustes(raiz):
+    """Return the saved settings, or {} if there are none or they are damaged."""
     try:
         d = json.loads((Path(raiz) / AJUSTES).read_text(encoding="utf-8"))
         return d if isinstance(d, dict) else {}
@@ -2560,13 +2793,15 @@ def leer_ajustes(raiz):
 
 
 def ventana(raiz, g=None, ficha=0, sitio=None):
-    """Abre la ventana; al cambiar de idioma se vuelve a crear con el mismo Gestor."""
+    """Open the window. Changing the language creates it again with the same Gestor.
+
+    'ficha' is the tab to show and 'sitio' the window geometry.
+    """
     global idioma
     import tkinter as tk
     from tkinter import filedialog, font as tkfont, messagebox, ttk
 
     if sys.platform == "win32":
-        import ctypes
         try:
             ctypes.windll.shcore.SetProcessDpiAwareness(1)
         except (AttributeError, OSError):
@@ -2579,7 +2814,11 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
     root = tk.Tk()
     root.title(tr("Gestor Ikemen GO"))
     escala = root.winfo_fpixels("1i") / 96
-    px = lambda n: int(n * escala)
+
+    def px(n):
+        """Scale a size in pixels to the display's DPI."""
+        return int(n * escala)
+
     ancho = min(px(1190), root.winfo_screenwidth() - px(40))
     alto = min(px(880), root.winfo_screenheight() - px(100))
     root.geometry(sitio or f"{ancho}x{alto}")
@@ -2599,7 +2838,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
     estado = tk.StringVar()
 
     def intentar(accion):
-        """Ejecuta algo; si falla muestra el motivo y devuelve False."""
+        """Run an action; if it fails, show why and return False."""
         try:
             accion()
             return True
@@ -2608,9 +2847,14 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             return False
 
     def guardar_ajuste(k, v):
+        """Save one setting, keeping the others."""
         g._escribir(g.raiz / AJUSTES, json.dumps({**leer_ajustes(g.raiz), k: v}).encode())
 
     def tabla(padre, columnas, arbol=None, **kw):
+        """Create a Treeview with scrollbar and return (frame, tree).
+
+        Columns are (id, heading, width, stretch); 'arbol' is the (heading, width) of the tree column.
+        """
         marco = ttk.Frame(padre)
         t = ttk.Treeview(marco, columns=[c[0] for c in columnas],
                          show="tree headings" if arbol else "headings", **kw)
@@ -2633,12 +2877,13 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
     pie_general.pack(side="bottom", fill="x")
     ttk.Label(pie_general, textvariable=estado).pack(side="left")
 
-    # ---- escuchar canciones, desde cualquier ficha
+    # ---- song playback, from any tab
 
     class Sonido:
-        """La barra de abajo mientras suena algo."""
+        """The playback bar shown at the bottom while a song plays."""
 
         def __init__(self):
+            """Build the bar, hidden until something plays, with the saved volume."""
             self.r, self.archivo, self.avisar, self.vez = Reproductor(), None, [], 0
             try:
                 v = min(100, max(0, int(leer_ajustes(g.raiz).get("volumen", 50))))
@@ -2666,13 +2911,15 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             self.linea.bind("<ButtonRelease-1>", self.soltar)
 
         def nivel(self):
-            return (self.vol.get() / 100) ** 2  # así el oído nota el cambio parejo
+            """Return the volume from 0 to 1, curved so that it sounds even to the ear."""
+            return (self.vol.get() / 100) ** 2  # the ear hears an even change
 
         def es(self, archivo):
+            """Tell whether a file is the one playing now."""
             return bool(archivo) and self.archivo == archivo
 
         def tocar(self, archivo):
-            """Toca un archivo; si ya es el que suena, lo para."""
+            """Play a file, or stop it if it is already playing."""
             if not archivo or self.es(archivo):
                 self.parar()
                 return
@@ -2692,17 +2939,22 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             self.cambio()
 
         def sin_reproductor(self, archivo):
+            """Offer to open a file Windows cannot play here in the user's music player."""
             if sys.platform == "win32" and messagebox.askyesno(tr("Escuchar"), tr(
                     "Windows no sabe tocar «{}» aquí dentro. ¿Abrirla con tu programa de música?", archivo.name)):
                 intentar(lambda: os.startfile(archivo))
 
         def cambio(self):
+            """Refresh the pause button and everything that shows what is playing."""
             self.b.config(text="▶" if self.r.estado() == Reproductor.PAUSADO else "❚❚")
             for a in self.avisar:
                 a()
 
         def mirar(self, vez):
-            """Mueve el reloj y se da cuenta de cuándo acaba."""
+            """Move the clock and notice when the song ends or never starts.
+
+            'vez' identifies the playback, so the timer of an earlier song stops by itself.
+            """
             if vez != self.vez or not self.archivo:
                 return
             e, dur, pos = self.r.estado(), self.r.duracion(), self.r.posicion()
@@ -2718,15 +2970,21 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             if not self.tirando:
                 self.linea.config(to=max(dur, .1))
                 self.pos.set(pos)
-            t = lambda x: f"{int(x) // 60}:{int(x) % 60:02}"
-            self.reloj.config(text=f"{t(self.pos.get())} / {t(dur)}")
+
+            def reloj(x):
+                """Format seconds as minutes:seconds."""
+                return f"{int(x) // 60}:{int(x) % 60:02}"
+
+            self.reloj.config(text=f"{reloj(self.pos.get())} / {reloj(dur)}")
             root.after(200, lambda: self.mirar(vez))
 
         def pausa(self):
+            """Pause or resume the song."""
             self.r.pausar(self.r.estado() != Reproductor.PAUSADO)
             root.after(60, self.cambio)
 
         def saltar(self, ev):
+            """Drag the position slider to the pointer, without seeking yet."""
             self.tirando = True
             margen = px(8)
             f = (ev.x - margen) / max(1, self.linea.winfo_width() - 2 * margen)
@@ -2734,11 +2992,13 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             return "break"
 
         def soltar(self, _):
+            """Seek to the chosen position when the slider is released."""
             self.r.ir(self.pos.get())
             root.after(250, lambda: setattr(self, "tirando", False))
             return "break"
 
         def parar(self):
+            """Stop the song and hide the bar."""
             sonaba, self.archivo = self.archivo, None
             self.r.cerrar()
             self.marco.pack_forget()
@@ -2746,10 +3006,11 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 self.cambio()
 
     def boton_oir(padre, archivo):
-        """Botón ▶ / ■ para la canción que devuelva archivo()."""
+        """Create a play/stop button for the song that archivo() returns."""
         b = ttk.Button(padre, width=3, command=lambda: sonido.tocar(archivo()))
 
         def poner():
+            """Update the button's icon and state."""
             a = archivo()
             b.config(text="■" if sonido.es(a) else "▶")
             b.state(["!disabled" if a else "disabled"])
@@ -2759,14 +3020,17 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         return b
 
     def con_nombre_valido(cancion, malos=r"[,;#]"):
-        """Si el juego no puede leer ese nombre, ofrece arreglarlo. Devuelve el que vale, o None."""
+        """Offer to fix a song name the game cannot read.
+
+        Returns the name to use, or None if it was not fixed. 'malos' is the regex of forbidden characters.
+        """
         if not re.search(malos, cancion):
             return cancion
         if cancion not in g.canciones or not messagebox.askyesno(tr("Arreglar el nombre"), tr(
                 "El juego no puede leer comas, puntos y coma ni almohadillas en el nombre de una canción:\n\n{}\n\n"
                 "¿Cambiar el nombre del archivo a este?\n\n{}", cancion, g.nombre_valido(cancion))):
             return None
-        sonido.parar()  # mientras suena, Windows no deja cambiarle el nombre
+        sonido.parar()  # Windows won't rename a file that is playing
         antes, nueva = g.select.read_bytes(), []
         if not intentar(lambda: nueva.append(g.arreglar_cancion(cancion))):
             return None
@@ -2783,10 +3047,16 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
     fichas = ttk.Notebook(root)
     fichas.pack(fill="both", expand=True, padx=px(8), pady=(px(8), 0))
 
-    # ---- lista de lo que falta por cargar
+    # ---- list of what is not loaded yet
 
     class Lista:
+        """The tickable list of what is on disk but not in the game."""
+
         def __init__(self, padre, boton, vacio, premarcar, al_anadir):
+            """Build the list and its buttons.
+
+            'premarcar' ticks new items by default; 'al_anadir' receives the ticked ones.
+            """
             self.vacio, self.premarcar = vacio, premarcar
             self.items, self.marcas = [], {}
             f = self.marco = ttk.Frame(padre)
@@ -2796,7 +3066,8 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             self.aviso.pack(side="left")
             self.boton = ttk.Button(cab, text=boton, command=lambda: al_anadir(self.marcados()))
             self.boton.pack(side="right")
-            ttk.Button(cab, text=tr("Desmarcar todos"), command=lambda: self.todos(False)).pack(side="right", padx=px(6))
+            ttk.Button(cab, text=tr("Desmarcar todos"), command=lambda: self.todos(False)).pack(side="right",
+                                                                                                padx=px(6))
             ttk.Button(cab, text=tr("Marcar todos"), command=lambda: self.todos(True)).pack(side="right")
             ttk.Button(cab, text=tr("Instalar desde archivo…"), command=instalar_paquetes).pack(
                 side="right", padx=px(6))
@@ -2807,6 +3078,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             self.t.bind("<space>", lambda e: self.alternar(self.t.selection()))
 
         def cargar(self, items):
+            """Show the given items, keeping the ticks of those already listed."""
             previas = {self.items[int(i)]["ruta"]: v for i, v in self.marcas.items()}
             self.items = items
             self.t.delete(*self.t.get_children())
@@ -2821,28 +3093,32 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             self.pintar()
 
         def pintar(self):
+            """Redraw the tick boxes and enable the add button if any is ticked."""
             for i, v in self.marcas.items():
                 self.t.set(i, "x", "✕" if self.items[int(i)]["falta"] else "☑" if v else "☐")
             self.boton.state(["!disabled" if any(self.marcas.values()) else "disabled"])
 
         def alternar(self, ids):
+            """Toggle the given rows, except those with missing files."""
             for i in ids:
                 self.marcas[i] = not self.marcas[i] and not self.items[int(i)]["falta"]
             self.pintar()
 
         def clic(self, ev):
+            """Toggle the row under the pointer."""
             fila = self.t.identify_row(ev.y)
             if fila:
                 self.alternar([fila])
 
         def todos(self, valor):
-            # Lo que lleva nota (variantes, etc.) se marca solo a mano
+            """Tick or untick every row; those with a note are only ticked by hand."""
+            # Items with a note (variants, etc.) are only ticked by hand
             self.marcas = {i: valor and not self.items[int(i)]["nota"] and not self.items[int(i)]["falta"]
                            for i in self.marcas}
             self.pintar()
 
         def marcar(self, destinos):
-            """Deja marcado lo recién instalado (las variantes, no)."""
+            """Tick what has just been installed, except variants."""
             for i, e in enumerate(self.items):
                 if any(norm(e["ruta"] + "/").startswith(norm(x + "/")) for x in destinos):
                     self.marcas[str(i)] = not e["falta"] and not e["nota"]
@@ -2850,22 +3126,26 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             self.pintar()
 
         def marcados(self):
+            """Return the ticked items."""
             return [e for i, e in enumerate(self.items) if self.marcas[str(i)]]
 
-    # ---- formulario de una o varias entradas
+    # ---- form for one or several entries
 
     class Formulario:
+        """The form that edits one or several entries at once."""
+
         def __init__(self, padre, seccion, al_cambiar):
+            """Build the fields of a section; 'al_cambiar' is called after each change."""
             self.seccion, self.al_cambiar = seccion, al_cambiar
             self.entradas, self.cargando, self.malos = [], False, set()
             self.claves = {c[0] for c in CAMPOS[seccion]}
             self.base = "chars/" if seccion == "characters" else "stages/"
             f = self.marco = ttk.Frame(padre, padding=(px(10), 0, 0, 0), width=px(310))
-            f.pack_propagate(False)  # ancho fijo aunque haya textos largos
+            f.pack_propagate(False)  # fixed width even with long texts
             pers = seccion == "characters"
             self.caja = (px(100), px(104)) if pers else (px(296), px(130))
             cab = ttk.Frame(f, height=px(106)) if pers else f
-            if pers:  # alto fijo: los campos no bailan al cambiar de personaje
+            if pers:  # fixed height: fields stay put when the character changes
                 cab.pack_propagate(False)
                 cab.pack(fill="x")
             self.imagen = ttk.Label(cab)
@@ -2884,7 +3164,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 boton_oir(fila, lambda: self.sonido_de(self.propia.get())).pack(side="right", padx=(px(4), 0))
                 self.propia.pack(side="left", fill="x", expand=True)
                 self.propia.bind("<<ComboboxSelected>>", self.poner_propia)
-                self.propia.bind("<MouseWheel>", lambda e: "break")  # que la rueda no cambie la canción
+                self.propia.bind("<MouseWheel>", lambda e: "break")  # the wheel must not change the song
             self.vars, self.widgets, self.combos = {}, {}, []
             f0 = f
             for k, rotulo, tipo in CAMPOS[seccion] + [("otros", tr("Otros parámetros, separados por comas"), "otros")]:
@@ -2919,14 +3199,14 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             self.error.pack(anchor="w", pady=(px(6), 0))
 
         def sonido_de(self, valor):
-            """El archivo que hay detrás de una casilla de música, o None."""
+            """Return the file behind a music field, or None."""
             if not valor or valor == self.SIN or not self.entradas:
                 return None
             ruta = g.localizar(self.entradas[0].decl, self.base)[0] or ""
             return g.archivo_cancion(re.sub(r"(\.\w+)(\s+-?\d+)+$", r"\1", valor.strip()), ruta)
 
         def arreglar(self, v):
-            """Al elegir una canción con un nombre que no vale para select.def, ofrece cambiarlo."""
+            """Offer to rename a song just picked whose name select.def cannot hold."""
             nueva = con_nombre_valido(v.get(), r"[,;]")
             if nueva and nueva != v.get():
                 for c in self.combos:
@@ -2936,10 +3216,13 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
 
         @staticmethod
         def _resumen(rutas):
+            """Return a short text with the names of the given stages."""
             nombres = [Path(mostrar(r)).stem for r in rutas]
-            return ", ".join(nombres[:2]) + (tr(" y {} más", len(nombres) - 2) if len(nombres) > 2 else "") or tr("Al azar")
+            return ", ".join(nombres[:2]) + (tr(" y {} más",
+                                                len(nombres) - 2) if len(nombres) > 2 else "") or tr("Al azar")
 
         def _leer(self, e, k):
+            """Return the value of a field as the form shows it."""
             if k == "otros":
                 return e.otros(self.claves)
             if k == "stage":
@@ -2953,6 +3236,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             return v
 
         def cargar(self, entradas, nombre, nota):
+            """Show the given entries. Fields whose values differ are left empty."""
             self.entradas, self.cargando, self.malos = entradas, True, set()
             self.nombre.config(text=nombre)
             self.nota.config(text=nota)
@@ -2994,11 +3278,13 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         SIN = tr("(sin música)")
 
         def poner_propia(self, _):
+            """Write the song just picked in the stage's own .def."""
             v = self.propia.get()
             self.propia.selection_clear()
             musica_en_def(self.ruta, "" if v == self.SIN else v)
 
         def cambio(self, k, tipo):
+            """Check an edited field and apply it to every entry if it is valid."""
             if self.cargando or not self.entradas:
                 return
             v = self.vars[k].get().strip()
@@ -3028,7 +3314,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             self.al_cambiar()
 
         def elegir_stages(self):
-            """Galería con la imagen de cada stage para marcar los del rival."""
+            """Open a gallery to tick the stages where the character is fought."""
             actuales = {norm(s) for e in self.entradas for s in e.stages()}
             todos = [(r, titulo(d, Path(r).stem)) for r, d in g.stages_disco
                      if not g._zip_de(r) and not re.search(r"[,;=]", r)]
@@ -3040,7 +3326,8 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             d.transient(root)
             barra = ttk.Frame(d, padding=(px(8), px(8), px(8), 0))
             barra.pack(fill="x")
-            ttk.Label(d, text=tr("Pulsa para marcar uno o varios. Con varios sale uno al azar; sin ninguno, cualquiera."),
+            ttk.Label(d,
+                      text=tr("Pulsa para marcar uno o varios. Con varios sale uno al azar; sin ninguno, cualquiera."),
                       padding=px(8)).pack(anchor="w")
             pie = ttk.Frame(d, padding=px(8))
             pie.pack(side="bottom", fill="x")
@@ -3048,6 +3335,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             cuenta.pack(side="left")
 
             def contar():
+                """Show how many stages are ticked."""
                 n = sum(gal.marcas.values())
                 cuenta.config(text=tr("Ninguno: saldrá cualquiera") if not n else tr("1 marcado") if n == 1 else
                               tr("{} marcados", n))
@@ -3055,7 +3343,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             for i, (r, _) in enumerate(todos):
                 gal.marcar(i, norm(r) in actuales)
 
-            # Solo cambia cómo se ven: lo que se guarda es lo mismo con los dos órdenes
+            # It only changes how they are shown: both orders save the same
             puestos = {}
             for e in g.modelo.entradas("extrastages"):
                 ruta = g.localizar(e.decl, "stages/")[0] if e.activa and not e.especial else None
@@ -3063,11 +3351,14 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                     puestos.setdefault(norm(ruta), len(puestos))
 
             def por_nombre(i):
+                """Return a sort key that orders names naturally (2 before 10)."""
                 return [(not x.isdigit(), int(x) if x.isdigit() else 0, x)
                         for x in re.split(r"(\d+)", todos[i][1].casefold()) if x]
 
             def ordenar(recordar=False):
-                def puesto(i):  # los que no están en el juego, al final
+                """Sort the gallery as chosen, optionally remembering the choice."""
+                def puesto(i):  # those not in the game go last
+                    """Return the stage's place in the game; those not in it go last."""
                     return puestos.get(norm(todos[i][0]), len(puestos)) if orden.get() == "stages" else 0
                 gal.ordenar(sorted(range(len(todos)), key=lambda i: (puesto(i), por_nombre(i))))
                 if recordar:
@@ -3082,6 +3373,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             ordenar()
 
             def cargar(i):
+                """Load the image of one stage."""
                 r = todos[i][0]
                 if norm(r) in perdidos:
                     gal.poner(i, None, tr("No existe en el disco"))
@@ -3090,6 +3382,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                               tr("Sin imagen"))
 
             def aceptar():
+                """Apply the ticked stages to every entry and close the dialog."""
                 rutas = [r for i, (r, _) in enumerate(todos) if gal.marcas[i]]
                 for e in self.entradas:
                     e.poner_stages(rutas)
@@ -3105,12 +3398,13 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             gal.cargar(cargar)
 
     class Galeria:
-        """Miniaturas de stages que se marcan con un clic. Ocupa el hueco que deja libre su ventana."""
+        """Stage thumbnails ticked with a click, filling the free space of a dialog."""
 
         def __init__(self, ven, nombres, al_marcar):
+            """Draw the empty cells; 'al_marcar' is called after each tick."""
             self.ven, self.nombres, self.al_marcar = ven, nombres, al_marcar
             self.marcas, self.fotos, self.cola = {}, [], []
-            self.lugar = list(range(len(nombres)))  # en qué puesto se ve cada uno
+            self.lugar = list(range(len(nombres)))  # the place where each one is shown
             self.aw, self.ah, cols = px(240), px(100), 3
             self.fila, self.cols = self.ah + px(40), cols
             ancho, alto = cols * (self.aw + px(16)) + px(40), min(px(560), root.winfo_screenheight() - px(120))
@@ -3131,18 +3425,20 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                               justify="center", tags=(f"e{i}", f"g{i}"))
                 c.create_text(x, y + self.ah + px(8), text=n, anchor="nw", fill="white", width=self.aw,
                               tags=(f"t{i}", f"g{i}"))
-                c.tag_bind(f"g{i}", "<Button-1>", lambda e, i=i: i in self.marcas and self.marcar(i, not self.marcas[i]))
+                c.tag_bind(f"g{i}", "<Button-1>", lambda e, i=i: i in self.marcas and self.marcar(i,
+                                                                                                  not self.marcas[i]))
             self.alto = px(8) + -(-len(nombres) // cols) * self.fila
             c.configure(scrollregion=(0, 0, cols * (self.aw + px(16)), self.alto))
 
         def marcar(self, i, si):
+            """Tick or untick a cell."""
             self.marcas[i] = si
             self.c.itemconfig(f"m{i}", outline=Parrilla.ELEGIDO if si else Parrilla.FONDO)
             self.c.itemconfig(f"t{i}", text=("☑ " if si else "☐ ") + self.nombres[i])
             self.al_marcar()
 
         def poner(self, i, im, si_no):
-            """Pone la imagen de una casilla o, si no hay, un texto."""
+            """Show the image of a cell or, if there is none, a text."""
             if not im:
                 self.c.itemconfig(f"e{i}", text=si_no)
                 return
@@ -3151,7 +3447,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             self.c.create_image((x0 + x1) // 2, (y0 + y1) // 2, image=im, tags=f"g{i}")
 
         def ordenar(self, orden):
-            """Recoloca las casillas; orden es la lista de índices tal como deben verse."""
+            """Rearrange the cells; 'orden' lists the indices as they should be seen."""
             for puesto, i in enumerate(orden):
                 antes, self.lugar[i] = self.lugar[i], puesto
                 self.c.move(f"g{i}", (puesto % self.cols - antes % self.cols) * (self.aw + px(16)),
@@ -3159,19 +3455,22 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             self.c.yview_moveto(0)
 
         def ver(self, i):
+            """Scroll to a cell."""
             self.ven.update_idletasks()
             self.c.yview_moveto((self.lugar[i] // self.cols * self.fila) / max(1, self.alto))
 
         def cargar(self, accion, al_acabar=None):
-            """Llama a accion(i) poco a poco, empezando por lo que está a la vista."""
+            """Call accion(i) little by little, starting with the cells on screen."""
             self.cola = list(range(len(self.nombres)))
 
             def siguiente():
+                """Load one cell and schedule the next, until the dialog is closed."""
                 if not self.ven.winfo_exists():
                     return
                 if self.cola:
                     y, alto = self.c.canvasy(0), self.c.winfo_height()
-                    i = next((i for i in self.cola if y - self.fila < self.lugar[i] // self.cols * self.fila < y + alto),
+                    i = next((i for i in self.cola
+                              if y - self.fila < self.lugar[i] // self.cols * self.fila < y + alto),
                              self.cola[0])
                     self.cola.remove(i)
                     accion(i)
@@ -3180,10 +3479,10 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                     al_acabar()
             self.ven.after(20, siguiente)
 
-    # ---- parrilla de personajes, como en el screenpack
+    # ---- character grid, as in the screenpack
 
     def escalar(png, ancho, alto):
-        """PhotoImage lo más grande posible dentro de ancho x alto."""
+        """Return the largest PhotoImage that fits in the given width and height."""
         im = tk.PhotoImage(data=png)
         w, h = im.width(), im.height()
         mejor = max(((z / s, -z, z, s) for z in range(1, 6) if z == 1 or w * z <= 1500
@@ -3196,6 +3495,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
     fotos = {}
 
     def foto(png, ancho, alto):
+        """Return a cached PhotoImage of a PNG that fits in the given size, or None."""
         if not png:
             return None
         k = (hash(png), ancho, alto)
@@ -3207,7 +3507,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         return fotos[k]
 
     def cubrir(png, ancho, alto):
-        """PhotoImage de ancho x alto exactos, recortando lo que sobre por los lados."""
+        """Return a PhotoImage of exactly the given size, cropping what sticks out."""
         k = (hash(png), ancho, alto, "cubrir")
         if k not in fotos:
             fotos[k] = None
@@ -3227,16 +3527,19 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         return fotos[k]
 
     def vista_stage(decl):
+        """Return the picture of a stage as PNG, drawn from its layers if it has none."""
         return g.imagen(decl, "stages/", (g.motif["vista"], (9000, 1), (9000, 0)), True)
 
     class Iconos:
-        """Imágenes que se leen poco a poco, para no bloquear la ventana."""
+        """Images that are read little by little, so the window does not freeze."""
 
         def __init__(self, leer, al_leer):
+            """Take the function that reads an image and the one called after reading some."""
             self.leer, self.al_leer = leer, al_leer
             self.iconos, self.cola = {}, []
 
         def pedir(self, k):
+            """Return an image, or None while it waits to be read."""
             if k not in self.iconos:
                 self.iconos[k] = None
                 if not self.cola:
@@ -3245,6 +3548,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             return self.iconos[k]
 
         def leer_iconos(self):
+            """Read queued images for a moment and schedule the rest."""
             fin = time.monotonic() + 0.15
             while self.cola and time.monotonic() < fin:
                 k = self.cola.pop(0)
@@ -3254,15 +3558,17 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             self.al_leer()
 
         def olvidar(self):
+            """Forget every image, so they are read again."""
             self.iconos.clear()
             self.cola.clear()
 
     MINI = px(104), px(44)
     sin_foto = tk.PhotoImage(width=MINI[0], height=MINI[1])
     letra, letra_b = tkfont.Font(family="Segoe UI", size=8), tkfont.Font(family="Segoe UI", size=9, weight="bold")
-    CARTA = px(186), px(78), px(116)  # ancho, alto de la imagen, alto total
+    CARTA = px(186), px(78), px(116)  # width, image height, total height
 
     def cortar(s, ancho, fuente):
+        """Shorten a text with an ellipsis to fit a width in the given font."""
         if fuente.measure(s) <= ancho:
             return s
         while s and fuente.measure(s + "…") > ancho:
@@ -3270,7 +3576,10 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         return s.rstrip() + "…"
 
     def carta(c, x, y, im, nombre, cancion, fallo="", num="", suena=None):
-        """Dibuja un stage: su imagen, su nombre y su música. suena: None si no hay nada que escuchar."""
+        """Draw a stage card: its image, name and music.
+
+        'suena' tells whether its song is playing; None means it has nothing to play.
+        """
         w, ai, h = CARTA
         c.create_rectangle(x, y, x + w, y + h, fill="#263445", outline="#3a4a5e")
         if im:
@@ -3289,24 +3598,28 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             c.create_text(x + px(9), y + px(13), text=num, anchor="w", fill="white", font=letra_b)
         if suena is not None:
             bx, by, r_ = x + w - px(17), y + px(17), px(11)
-            c.create_oval(bx - r_, by - r_, bx + r_, by + r_, fill="#1a73e8" if suena else Parrilla.FONDO, outline="white")
+            c.create_oval(bx - r_, by - r_, bx + r_, by + r_, fill="#1a73e8" if suena else Parrilla.FONDO,
+                          outline="white")
             c.create_text(bx, by, text="■" if suena else "▶", fill="white", font=letra)
 
     def en_altavoz(dx, dy):
-        """¿Ese punto de la tarjeta es su botón de escuchar?"""
+        """Tell whether a point of the card is on its play button."""
         return CARTA[0] - px(31) <= dx <= CARTA[0] - px(3) and px(3) <= dy <= px(31)
 
     def musica_de(ruta, d):
-        """(música propia de un stage, por qué no suena, su archivo)."""
+        """Return (a stage's own music, why it won't play, its file)."""
         m = d.get("music", {})
         v = m.get("bgmusic") or m.get("bgm") or ""
         fallo = g._musica_fallo(ruta, v) if ruta and v else ""
         return v, fallo, None if fallo or not v else g.archivo_cancion(v, ruta)
 
     class Parrilla(Iconos):
+        """The grid of characters, laid out like the screenpack, or of stage cards."""
+
         FONDO, ELEGIDO, PADRE = "#1b2430", "#ffd23f", "#8ab4f8"
 
         def __init__(self, padre, editor):
+            """Build the main grid, the strip of the open slot and the one of entries without cell."""
             self.ed, self.celdas, self.arrastre, self.destino = editor, {}, None, None
             super().__init__(self.leer_icono, self.dibujar)
             self.fuera = []
@@ -3314,7 +3627,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             self.pers = self.sec == "characters"
             if self.pers:
                 self.w = self.h = max(px(28), min(px(64), px(765) // mot["columnas"]))
-            else:  # imagen apaisada y nombre debajo
+            else:  # wide image with the name below
                 self.w, _, self.h = CARTA
             self.alto_im = self.h if self.pers else CARTA[1]
             self.cols = mot["columnas"] if self.pers else 4
@@ -3347,6 +3660,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             self.fantasma = tk.Label(root, bd=px(2), relief="solid", bg=self.FONDO, fg="white")
 
         def lienzo(self, padre, alto):
+            """Create a canvas that handles the mouse for the grid."""
             c = tk.Canvas(padre, bg=self.FONDO, highlightthickness=0, height=alto, width=px(300))
             c.bind("<ButtonPress-1>", self.coger)
             c.bind("<B1-Motion>", self.arrastrar)
@@ -3361,26 +3675,28 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                     "Ctrl o Mayús: varios."))
 
         def ajustar(self, ev):
-            """Los stages ocupan las columnas que quepan."""
+            """Use as many stage columns as fit in the window."""
             cols = max(1, (ev.width - self.margen) // self.pw)
             if cols != self.cols:
                 self.cols = cols
                 self.dibujar()
 
         def icono(self, e):
+            """Return the image of an entry, or None if it has none or is not read yet."""
             if e.especial:
                 return self.azar if e.decl.lower() == "randomselect" else None
             return self.pedir(e.decl)
 
         def leer_icono(self, decl):
+            """Read the portrait of a character or the picture of a stage."""
             if self.pers:
                 return foto(g.imagen(decl, "chars/", (g.motif["retrato"], (9000, 0))), self.w, self.alto_im)
             return cubrir(vista_stage(decl), self.w, self.alto_im)
 
-        # -- dibujo
+        # -- drawing
 
         def celda(self, c, x, y, nodo, elegidos):
-            """Dibuja una casilla; nodo es None si está vacía."""
+            """Draw a cell; 'nodo' is None when it is empty."""
             w, h, medio = self.w, self.h, y + self.alto_im // 2
             if self.casilla:
                 c.create_image(x + w // 2, y + h // 2, image=self.casilla)
@@ -3392,7 +3708,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             e = nodo
             if isinstance(nodo, Slot):
                 dentro = nodo.entradas()
-                if not dentro:  # slot vacío, escrito a mano
+                if not dentro:  # empty slot, written by hand
                     c.create_text(x + w // 2, medio, text=tr("Slot ({})", 0), fill="white", font=("Segoe UI", 7))
                     return
                 e = next((h for h in dentro if h.activa), dentro[0])
@@ -3424,6 +3740,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 c.create_rectangle(x + 1, y + 1, x + w - 2, y + h - 2, outline=color, width=px(3))
 
         def slot_elegido(self):
+            """Return the selected slot, or the one that holds the selection."""
             for n in self.ed.elegidos():
                 if isinstance(n, Slot):
                     return n
@@ -3433,8 +3750,9 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             return None
 
         def dibujar(self):
+            """Redraw the grid and the strips below it."""
             if self.ed.vista.get() != "Parrilla":
-                return  # no se ve: ni se pinta ni se leen imágenes
+                return  # not on screen: don't draw or read images
             mot, elegidos = g.motif, {id(n) for n in self.ed.elegidos()}
             self.celdas, self.canciones = {c: [] for c in (self.c, self.c_slot, self.c_fuera)}, {}
             for c in self.celdas:
@@ -3443,7 +3761,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             self.dentro = [n for n in nodos if self.ed.ocupa(n)]
             fuera = [n for n in nodos if not self.ed.ocupa(n)]
             quedan, i, cols = list(self.dentro), 0, self.cols
-            # Los stages son una lista sin límite: no hay casillas vacías
+            # Stages are an endless list: there are no empty cells
             caben = mot["filas"] * cols if self.pers else 0
             self.donde = {}
             while i < caben or quedan:
@@ -3462,7 +3780,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                     self.celda(self.c, self.margen + col * self.pw, y, nodo, elegidos)
                 i += 1
             slot = self.slot_elegido()
-            if not self.pers and bool(slot) != bool(self.c_slot.winfo_manager()):  # deja más sitio a las imágenes
+            if not self.pers and bool(slot) != bool(self.c_slot.winfo_manager()):  # leaves more room for the images
                 if slot:
                     self.c_slot.pack(side="bottom", fill="x", after=self.info)
                     self.t_slot.pack(side="bottom", anchor="w", pady=(px(4), px(2)), after=self.c_slot)
@@ -3488,7 +3806,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 c.configure(scrollregion=(0, 0, caja[2], caja[3]))
 
         def ver(self, nodo):
-            """Desplaza la parrilla hasta una casilla."""
+            """Scroll the grid to the cell of a node."""
             for x, y, n in self.celdas.get(self.c, []):
                 if n is nodo or isinstance(n, Slot) and any(h is nodo for h in n.entradas()):
                     alto = float(self.c.cget("scrollregion").split()[3])
@@ -3496,10 +3814,13 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                     if y < arriba or y + self.h > arriba + self.c.winfo_height():
                         self.c.yview_moveto(max(0, y - self.ph) / alto)
 
-        # -- ratón
+        # -- mouse
 
         def bajo(self, ev):
-            """(lienzo, nodo o None, fracción horizontal dentro de la casilla) bajo el puntero."""
+            """Return what is under the pointer.
+
+            It is (canvas, node or None, horizontal fraction inside the cell, cell corner).
+            """
             for c, celdas in self.celdas.items():
                 x, y = ev.x_root - c.winfo_rootx(), ev.y_root - c.winfo_rooty()
                 if c.winfo_ismapped() and 0 <= x < c.winfo_width() and 0 <= y < c.winfo_height():
@@ -3510,6 +3831,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             return None, None, 0, None
 
         def nombre(self, n):
+            """Return a readable name for an entry or slot."""
             if isinstance(n, Slot):
                 return tr("el slot de ") + ", ".join(self.nombre(h) for h in n.entradas())
             if n.especial:
@@ -3517,6 +3839,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             return f"{titulo(g.localizar(n.decl, self.ed.base)[1], mostrar(n.decl))} [{mostrar(n.decl)}]"
 
         def pasar(self, ev):
+            """Describe the cell under the pointer."""
             _, n, _, _ = self.bajo(ev)
             if n is None:
                 self.info.config(text=self.AYUDA)
@@ -3530,6 +3853,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             self.info.config(text=s)
 
         def coger(self, ev):
+            """Handle a click: play the song, select, or get ready to drag."""
             c, n, _, caja = self.bajo(ev)
             self.arrastre = self.destino = None
             if c and caja and (c, *caja) in self.canciones and en_altavoz(
@@ -3555,6 +3879,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                     self.arrastre = (n, ev.x_root, ev.y_root)
 
         def arrastrar(self, ev):
+            """Move the dragged image, scroll near the edges and mark the target."""
             if not self.arrastre:
                 return
             nodo, x0, y0 = self.arrastre
@@ -3586,13 +3911,18 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 x += self.w if donde == "despues" else 0
                 c.create_line(x, y, x, y + self.h, fill="#39d98a", width=px(5), tags="destino")
             self.info.config(text=({"juntar": tr("Soltar para juntar en un slot con "), "antes": tr("Soltar antes de "),
-                                   "despues": tr("Soltar después de ")}[donde] + self.nombre(otro)).replace(" de el ", " del "))
+                                   "despues": tr("Soltar después de ")}[donde] + self.nombre(otro)).replace(" de el ",
+                                                                                                            " del "))
 
         def calcular(self, nodo, ev):
+            """Return where the dragged node would be dropped, or None.
+
+            It is (canvas, target node, 'juntar', 'antes' or 'despues', cell corner).
+            """
             c, otro, f, caja = self.bajo(ev)
             if c not in (self.c, self.c_slot) or c is None:
                 return None
-            if otro is None:  # casilla vacía: al final
+            if otro is None:  # empty cell: put it at the end
                 if c is not self.c or not self.dentro or self.dentro[-1] is nodo:
                     return None
                 otro = self.dentro[-1]
@@ -3608,6 +3938,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             return c, otro, "antes" if f < 0.5 else "despues", caja
 
         def soltar(self, ev):
+            """Drop the dragged node on the marked target."""
             arrastre, destino = self.arrastre, self.destino
             self.arrastre = self.destino = None
             self.fantasma.place_forget()
@@ -3622,9 +3953,10 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 self.ed.estructura(lambda: g.modelo.mover(self.sec, nodo, otro, donde), [nodo])
 
     class Tarjetas(Iconos):
-        """Stages con su imagen y su música; comparte la selección con una lista."""
+        """Stage cards with image and music that share their selection with a list."""
 
         def __init__(self, padre, t):
+            """Build the canvas and follow the selection of the given list."""
             super().__init__(lambda r: cubrir(vista_stage(r), *CARTA[:2]), self.dibujar)
             self.t, self.stages, self.cols, self.celdas = t, [], 3, []
             f = self.marco = ttk.Frame(padre)
@@ -3639,9 +3971,10 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             t.bind("<<TreeviewSelect>>", lambda e: self.dibujar(), add="+")
 
         def dibujar(self):
+            """Redraw every card."""
             c = self.c
             if not self.marco.winfo_manager():
-                return  # no se ve: ni se pinta ni se leen imágenes
+                return  # not on screen: don't draw or read images
             c.delete("all")
             (w, _, h), hueco, sel = CARTA, px(10), self.t.selection()
             self.cols, self.celdas = max(1, (c.winfo_width() - hueco) // (w + hueco)), []
@@ -3656,6 +3989,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             c.configure(scrollregion=(0, 0, 1, hueco + -(-len(self.stages) // self.cols) * (h + hueco)))
 
         def clic(self, ev):
+            """Select the clicked card, or play its song if the button was hit."""
             px_, py_ = self.c.canvasx(ev.x), self.c.canvasy(ev.y)
             for i, (x, y, archivo) in enumerate(self.celdas):
                 if 0 <= px_ - x < CARTA[0] and 0 <= py_ - y < CARTA[2]:
@@ -3666,6 +4000,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                         self.t.see(str(i))
 
         def ver(self, i):
+            """Scroll to a card."""
             if self.celdas:
                 self.c.update_idletasks()
                 alto = float(self.c.cget("scrollregion").split()[3])
@@ -3673,10 +4008,13 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 if y < arriba or y + CARTA[2] > arriba + self.c.winfo_height():
                     self.c.yview_moveto(max(0, y - px(10)) / alto)
 
-    # ---- ficha con lo que está en el juego y lo que falta
+    # ---- tab with what is in the game and what is missing
 
     class Editor:
+        """A tab with what is in the game, its settings and what can be added."""
+
         def __init__(self, seccion, rotulo, boton, vacio, premarcar, al_anadir):
+            """Build the tab of a section; the last arguments are those of its Lista."""
             self.seccion, self.rotulo = seccion, rotulo
             self.base = "chars/" if seccion == "characters" else "stages/"
             self.por_id, self.cerrados, self.arrastre = {}, set(), None
@@ -3734,10 +4072,10 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             self.t.bind("<B1-Motion>", self.arrastrar, add="+")
             self.t.bind("<ButtonRelease-1>", self.soltar, add="+")
 
-        # -- pintar
+        # -- drawing
 
         def cambiar_vista(self, lista, recordar=False):
-            """Parrilla y lista comparten selección: la parrilla usa la de la lista."""
+            """Switch between grid and list; both share the selection of the list."""
             en_parrilla = self.vista.get() == "Parrilla"
             (lista if en_parrilla else self.parrilla.marco).pack_forget()
             (self.parrilla.marco if en_parrilla else lista).pack(fill="both", expand=True)
@@ -3747,9 +4085,11 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
 
         @staticmethod
         def ocupa(n):
+            """Tell whether a node takes up a cell on the select screen."""
             return n.activa and not (isinstance(n, Entrada) and n.leer("exclude") == "1")
 
         def _fila(self, n, casilla):
+            """Return the Treeview options of a row, with its thumbnail if it has one."""
             fila = self._textos(n, casilla)
             if self.minis:
                 e = n if isinstance(n, Entrada) else next(iter(n.entradas()), None)
@@ -3759,6 +4099,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             return fila
 
         def _textos(self, n, casilla):
+            """Return the texts and colour of a row."""
             if isinstance(n, Slot):
                 return {"text": tr("Slot ({})", len(n.entradas())), "values": (casilla, "", "", ""),
                         "tags": () if n.activa else ("gris",)}
@@ -3783,6 +4124,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                     "tags": ("gris",) if not n.activa else ("mal",) if mal else ()}
 
         def _filas(self):
+            """Yield (parent row, node, Treeview options) for every row."""
             casilla = 0
             for n in g.modelo.visibles(self.seccion):
                 ocupa = self.ocupa(n)
@@ -3793,13 +4135,14 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                         yield str(id(n)), h, self._fila(h, "")
 
         def repasar(self):
-            """Actualiza los textos sin tocar la selección."""
+            """Update the texts without touching the selection."""
             for _, n, fila in self._filas():
                 self.t.item(str(id(n)), **fila)
             if self.parrilla:
                 self.parrilla.dibujar()
 
         def pintar(self, elegir=None):
+            """Rebuild the list, selecting 'elegir' or keeping the selection."""
             if elegir is None:
                 elegir = self.elegidos()
             vista = self.t.yview()[0]
@@ -3824,9 +4167,11 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             fichas.tab(self.marco, text=f"{self.rotulo} ({total})")
 
         def elegidos(self):
+            """Return the selected nodes."""
             return [self.por_id[i] for i in self.t.selection() if i in self.por_id]
 
         def seleccion(self):
+            """Load the selection into the form and update the buttons."""
             sel = self.elegidos()
             entradas = []
             for n in sel:
@@ -3854,47 +4199,55 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 self.parrilla.dibujar()
             self.b["activa"].config(text=tr("Activar") if hay and not any(n.activa for n in sel) else tr("Desactivar"))
 
-        # -- cambios
+        # -- changes
 
         def cambiado(self):
+            """Refresh the tab after an edit in the form."""
             self.repasar()
             actualizar_pie()
 
         def estructura(self, accion, elegir=None):
+            """Run a change to the structure and, if it works, redraw."""
             if intentar(accion):
                 self.pintar(elegir)
                 actualizar_pie()
 
         def desplazar(self, paso):
+            """Move the selection up (-1) or down (+1)."""
             self.estructura(lambda: g.modelo.desplazar(self.seccion, self.elegidos(), paso))
 
         def agrupar(self):
+            """Group the selection in a slot and select it."""
             hecho = []
             if intentar(lambda: hecho.append(g.modelo.agrupar(self.seccion, self.elegidos()))):
                 self.pintar(hecho)
                 actualizar_pie()
 
         def separar(self):
+            """Take the selection out of its slot."""
             sel = [e for n in self.elegidos() for e in (n.entradas() if isinstance(n, Slot) else [n])]
             self.estructura(lambda: g.modelo.separar(self.seccion, self.elegidos()), sel)
 
         def activar(self):
+            """Disable the selection, or enable it if all of it was disabled."""
             sel = self.elegidos()
             activa = not any(n.activa for n in sel)
             self.estructura(lambda: g.modelo.activar(self.seccion, sel, activa))
             if activa:
                 actualizar_pie()
 
-        # -- arrastrar
+        # -- dragging
 
         def coger(self, ev):
+            """Get ready to drag the clicked row."""
             fila = self.t.identify_row(ev.y)
-            simple = not ev.state & 0x5  # sin Mayús ni Ctrl
+            simple = not ev.state & 0x5  # without Shift or Ctrl
             en_flecha = "indicator" in self.t.identify_element(ev.x, ev.y)
             self.arrastre = (fila, ev.y) if fila and simple and not en_flecha else None
             self.destino = None
 
         def arrastrar(self, ev):
+            """Mark where the dragged row would be dropped."""
             if not self.arrastre or abs(ev.y - self.arrastre[1]) < px(6):
                 return
             self.marcar(None)
@@ -3914,6 +4267,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             return "break"
 
         def marcar(self, destino):
+            """Highlight the target row and remove the previous highlight."""
             if self.destino and self.t.exists(self.destino[0]):
                 fila = self.destino[0]
                 self.t.item(fila, tags=[x for x in self.t.item(fila, "tags") if x != "destino"])
@@ -3922,6 +4276,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 self.t.item(destino[0], tags=[*self.t.item(destino[0], "tags"), "destino"])
 
         def soltar(self, ev):
+            """Move the dragged row to the marked target."""
             if self.arrastre and self.destino:
                 nodo = self.por_id[self.arrastre[0]]
                 fila, donde = self.destino
@@ -3930,10 +4285,10 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 self.estructura(lambda: g.modelo.mover(self.seccion, nodo, destino, donde), [nodo])
             self.arrastre = None
 
-    # ---- instalar desde archivos
+    # ---- installing from files
 
     def esperando(mensaje, accion):
-        """Hace algo largo sin congelar la ventana y devuelve (bien, resultado)."""
+        """Run something slow without freezing the window and return (ok, result)."""
         d = tk.Toplevel(root)
         d.title(tr("Gestor Ikemen GO"))
         d.transient(root)
@@ -3947,16 +4302,18 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         res = []
 
         def hilo():
+            """Run the action in the thread and keep its result or its error."""
             try:
                 res.append((True, accion()))
             except (ErrorGestor, OSError) as e:
                 res.append((False, str(e)))
-            except Exception as e:  # que la ventana de espera no se quede abierta para siempre
+            except Exception as e:  # the waiting dialog must never stay open
                 res.append((False, f"{type(e).__name__}: {e}"))
         t = threading.Thread(target=hilo, daemon=True)
         t.start()
 
         def mirar():
+            """Close the waiting dialog once the thread has finished."""
             if t.is_alive():
                 d.after(50, mirar)
             else:
@@ -3969,7 +4326,11 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         return bien, r
 
     def elegir_de_lista(rotulo, aviso, columnas, filas, boton, al_aceptar, extra=None):
-        """Diálogo con una lista para marcar. filas: [(valores, marcada, se puede)]."""
+        """Show a dialog with a tickable list.
+
+        'filas' are (values, ticked, allowed). 'al_aceptar' gets the ticked indices and returns True to close;
+        'extra' can add widgets to the bottom bar.
+        """
         d = tk.Toplevel(root)
         d.title(rotulo)
         d.transient(root)
@@ -3984,12 +4345,14 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             t.insert("", "end", iid=str(i), values=("", *valores), tags=() if puede else ("gris",))
 
         def pintar():
+            """Redraw the tick boxes and the accept button."""
             for i, v in marcas.items():
                 t.set(i, "x", "✕" if not filas[int(i)][2] else "☑" if v else "☐")
             b_ok.config(text=f"{boton} ({sum(marcas.values())})")
             b_ok.state(["!disabled" if any(marcas.values()) else "disabled"])
 
         def alternar(ids):
+            """Toggle the given rows if they are allowed."""
             for i in ids:
                 marcas[i] = not marcas[i] and filas[int(i)][2]
             pintar()
@@ -3997,6 +4360,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         t.bind("<space>", lambda e: alternar(t.selection()))
 
         def terminar():
+            """Accept the ticked rows, and close the dialog if that works."""
             if al_aceptar([int(i) for i, v in marcas.items() if v]):
                 d.destroy()
             else:
@@ -4011,7 +4375,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         root.wait_window(d)
 
     def instalar_paquetes():
-        """Personajes y stages desde .zip, .7z o .rar."""
+        """Install characters and stages from .zip, .7z or .rar files."""
         rutas = filedialog.askopenfilenames(parent=root, title=tr("Elige los archivos comprimidos"),
                                             filetypes=[(tr("Comprimidos"), "*.zip *.7z *.rar")])
         if not rutas:
@@ -4028,6 +4392,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             hechos = []
 
             def aceptar(elegidos):
+                """Copy the chosen packages and return whether it worked."""
                 suyos = [items[i] for i in elegidos]
                 copiar = {l: a for x in suyos for l, a in x["copiar"].items()}
                 bien, _ = esperando(tr("Instalando…"), lambda: g.instalar(
@@ -4035,8 +4400,10 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 hechos.extend(suyos if bien else [])
                 return bien
             elegir_de_lista(tr("Instalar desde archivo"),
-                            tr("Se copia a las carpetas del juego lo que marques. Nunca se pisa nada de lo que ya tienes."),
-                            [("t", tr("Tipo"), 80, False), ("n", tr("Nombre"), 190, True), ("a", tr("Autor"), 110, True),
+                            tr("Se copia a las carpetas del juego lo que marques. "
+                               "Nunca se pisa nada de lo que ya tienes."),
+                            [("t", tr("Tipo"), 80, False), ("n", tr("Nombre"), 190, True), ("a", tr("Autor"), 110,
+                                                                                            True),
                              ("d", tr("Se copiará a"), 190, True), ("o", tr("Nota"), 330, True)],
                             [((tipos[x["tipo"]], x["nombre"], x["autor"], x["destino"], x["nota"]), x["marcar"],
                               x["posible"]) for x in items], tr("Instalar"), aceptar)
@@ -4049,7 +4416,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 fichas.select((pers if hechos[0]["tipo"] == "characters" else stgs).marco)
 
     def importar_musica():
-        """Canciones sueltas o dentro de comprimidos, a sound o a una subcarpeta."""
+        """Import songs, loose or inside archives, into sound or a subfolder."""
         audio = " ".join("*" + e for e in sorted(AUDIO))
         rutas = [Path(r) for r in filedialog.askopenfilenames(
             parent=root, title=tr("Elige canciones o archivos comprimidos"),
@@ -4058,7 +4425,11 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         if not rutas:
             return
         compr = [r for r in rutas if r.suffix.lower() in COMPRIMIDOS]
-        es_cancion = lambda p: p.suffix.lower() in AUDIO
+
+        def es_cancion(p):
+            """Tell whether a file has an audio extension."""
+            return p.suffix.lower() in AUDIO
+
         with tempfile.TemporaryDirectory(prefix="gestor_", ignore_cleanup_errors=True) as tmp:
             bien, items = esperando(tr("Abriendo los archivos…"), lambda: g.analizar_canciones(
                 [r for r in rutas if es_cancion(r)]
@@ -4073,9 +4444,13 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                                if p.is_dir()), key=str.lower)
             sub = tk.StringVar(value=limpiar_nombre(compr[0].stem) if compr else carpetas[0] if carpetas else "")
             hechos = []
-            destinos = lambda quienes: g.destinos_canciones(quienes, sub.get() if donde.get() == "sub" else "")
+
+            def destinos(quienes):
+                """Return where the given songs would be copied with the current choice."""
+                return g.destinos_canciones(quienes, sub.get() if donde.get() == "sub" else "")
 
             def aceptar(elegidos):
+                """Copy the chosen songs; return False to keep the dialog open."""
                 if donde.get() == "sub" and not limpiar_nombre(sub.get()):
                     messagebox.showerror(tr("Importar canciones"), tr("Escribe el nombre de la subcarpeta."))
                     return False
@@ -4090,11 +4465,14 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 return bien
 
             def extra(marco, t):
+                """Add the destination controls to the dialog."""
                 def repintar(*_):
+                    """Show where each song would go."""
                     for i, l in enumerate(destinos(items)):
                         t.set(str(i), "d", "" if items[i]["fallo"] else l or tr("ya la tienes ahí"))
 
                 def escrito(*_):
+                    """Choose the subfolder option when its name is edited."""
                     donde.set("sub")
                 ttk.Label(marco, text=tr("Guardar en:")).pack(side="left")
                 for v, rotulo in (("raiz", "sound"), ("sub", tr("Subcarpeta:"))):
@@ -4114,7 +4492,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             refrescar(tr("Canciones importadas: {}.", len(hechos)))
 
     def generar_vistas():
-        """Enseña las vistas previas de los stages que no tienen y guarda las marcadas."""
+        """Show previews for the stages without one and save the ticked ones."""
         faltan = g.stages_sin_vista()
         if not faltan:
             messagebox.showinfo(tr("Vistas previas"), tr("Todos los stages ya tienen su vista previa."))
@@ -4130,11 +4508,13 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         progreso.pack(side="left")
 
         def contar():
+            """Update the accept button with the number of ticked previews."""
             n = sum(gal.marcas.values())
             b_ok.config(text=tr("Añadir {} al juego", n))
             b_ok.state(["!disabled" if n and not gal.cola else "disabled"])
 
         def generar(i):
+            """Generate the preview of one stage and tick it if it works."""
             hechas = len(faltan) - len(gal.cola)
             progreso.config(text=tr("Generando {} de {}…", hechas, len(faltan)) if gal.cola else "")
             vista = g.vista_previa(*faltan[i])
@@ -4144,9 +4524,11 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 gal.marcar(i, True)
 
         def aceptar():
+            """Write the ticked previews after confirmation."""
             elegidos = [faltan[i] for i in sorted(gal.marcas) if gal.marcas[i]]
             if messagebox.askyesno(tr("Vistas previas"), tr("¿Añadir la vista previa al .sff de {} stage(s)?\n\nSe "
-                                                        "guarda una copia y puedes deshacerlo.", len(elegidos)), parent=v) \
+                                                        "guarda una copia y puedes deshacerlo.", len(elegidos)),
+                                   parent=v) \
                     and intentar(lambda: g.guardar_vistas(elegidos)):
                 v.destroy()
                 refrescar(tr("Vistas previas añadidas: {}. Reinicia el juego para verlas.", len(elegidos)))
@@ -4159,12 +4541,14 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         gal.cargar(generar, contar)
 
     def anadir(editor, elegidos):
+        """Add the chosen elements to the pending list and select them."""
         hecho = []
         if intentar(lambda: hecho.extend(g.anadir(editor.seccion, elegidos))):
             editor.pintar(hecho)
             actualizar_pie()
 
     def anadir_personajes(elegidos):
+        """Add characters, asking for an extra confirmation first."""
         nombres = "\n".join(f"  •  {e['nombre']}   ({e['entrada']})" for e in elegidos[:20])
         if len(elegidos) > 20:
             nombres += tr("\n  … y {} más", len(elegidos) - 20)
@@ -4178,7 +4562,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
     stgs = Editor("extrastages", tr("Stages"), tr("Añadir marcados"),
                   tr("Todos los stages de la carpeta stages ya están en la lista."), True, lambda e: anadir(stgs, e))
 
-    # ---- ficha de música
+    # ---- Music tab
     fm = ttk.Frame(fichas, padding=px(8))
     fichas.add(fm, text=tr("Música"))
     pie = ttk.Frame(fm)
@@ -4199,6 +4583,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
     barra_m.pack(side="top", fill="x", pady=(0, px(6)))
 
     def vista_musica(recordar=False):
+        """Switch the stages of the Music tab between pictures and list."""
         en_cartas = v_musica.get() == "Parrilla"
         (m_st if en_cartas else cartas.marco).pack_forget()
         (cartas.marco if en_cartas else m_st).pack(fill="both", expand=True, padx=(0, px(6)))
@@ -4208,6 +4593,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             cartas.dibujar()
 
     def poner_minis():
+        """Put the thumbnails in the list of stages, if it is on screen."""
         if v_musica.get() == "Lista":
             for i, s in enumerate(datos["stages"]):
                 t_st.item(str(i), image=minis.pedir(s["ruta"]) or sin_foto)
@@ -4222,16 +4608,21 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
     vista_musica()
 
     def stage_sel():
+        """Return the stage selected in the Music tab, or None."""
         s = t_st.selection()
         return datos["stages"][int(s[0])] if s else None
 
     def cancion_sel():
+        """Return the selected song if the game can play it, or None."""
         s = t_so.selection()
-        c = datos["canciones"][int(s[0])] if s and s[0].isdigit() else None  # los grupos no cuentan
+        c = datos["canciones"][int(s[0])] if s and s[0].isdigit() else None  # groups don't count
         return None if c in g.canciones_malas else c
 
     def musica_en_def(ruta, cancion):
-        """Escribe la canción en la línea bgmusic del .def del stage."""
+        """Write a song in the bgmusic line of a stage's .def.
+
+        It offers to fix the song's name and to clear old loop points.
+        """
         cancion = con_nombre_valido(cancion)
         if cancion is None:
             stgs.form.cargar(stgs.form.entradas, stgs.form.nombre.cget("text"), stgs.form.nota.cget("text"))
@@ -4246,6 +4637,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         actualizar_pie(tr("Guardado en {}: {}", ruta, cancion or tr('sin música')) if bien else None)
 
     def poner(cancion):
+        """Give a song, or none, to the selected stage."""
         musica_en_def(stage_sel()["ruta"], cancion)
 
     b_poner = ttk.Button(pie, text=tr("Poner esta canción"), command=lambda: poner(cancion_sel()))
@@ -4259,15 +4651,17 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
     ttk.Button(pie, text=tr("Importar canciones…"), command=importar_musica).pack(side="left", padx=px(6))
 
     def cancion_marcada():
-        """La canción elegida en la lista, suene o no."""
+        """Return the selected song, whether or not it plays."""
         s = t_so.selection()
         return datos["canciones"][int(s[0])] if s and s[0].isdigit() else None
 
     def oir_marcada():
+        """Return the file of the selected song, or None."""
         c = cancion_marcada()
         return g.raiz / c if c else None
 
     def arreglar_marcada():
+        """Fix the name of the selected song and refresh the tabs."""
         if con_nombre_valido(cancion_marcada()):
             stgs.pintar()
             pintar_musica()
@@ -4278,6 +4672,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
     b_oir.pack(side="right", padx=px(6))
 
     def boton_escuchar():
+        """Update everything that shows which song is playing."""
         a = oir_marcada()
         b_oir.config(text=tr("■ Parar") if sonido.es(a) else tr("▶ Escuchar"))
         b_oir.state(["!disabled" if a else "disabled"])
@@ -4286,6 +4681,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             stgs.parrilla.dibujar()
 
     def oir_stage(ev):
+        """Play the music of the double-clicked stage."""
         fila = t_st.identify_row(ev.y)
         if fila:
             sonido.tocar(musica_de(*g.localizar(datos["stages"][int(fila)]["ruta"], "stages/"))[2])
@@ -4294,6 +4690,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
     t_st.bind("<Double-1>", oir_stage)
 
     def botones_musica(_=None):
+        """Enable the buttons that make sense for the selection."""
         st = stage_sel()
         boton_escuchar()
         b_arreglar.state(["!disabled" if re.search(r"[,;#]", cancion_marcada() or "") else "disabled"])
@@ -4303,7 +4700,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
     t_so.bind("<<TreeviewSelect>>", botones_musica)
 
     def motivo(_):
-        """Al pulsar una canción que no suena, dice abajo por qué."""
+        """Say at the bottom why the selected song won't play."""
         s = t_so.selection()
         c = datos["canciones"][int(s[0])] if s and s[0].isdigit() else None
         if c in g.canciones_malas:
@@ -4313,6 +4710,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
     t_so.bind("<<TreeviewSelect>>", motivo, add="+")
 
     def pintar_musica():
+        """Rebuild the lists of stages and songs, keeping the selection."""
         st, so = stage_sel(), cancion_sel()
         datos["stages"], datos["canciones"] = g.musica_stages(), g.canciones
         t_st.delete(*t_st.get_children())
@@ -4343,7 +4741,8 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         for i, c in enumerate(datos["canciones"]):
             mala = c in g.canciones_malas
             t_so.insert("malas" if mala else "usadas" if c in usos else "libres", "end", iid=str(i),
-                        text=("⚠ " if re.search(r"[,;#]", c) else "") + c[len("sound/"):], values=(", ".join(usos.get(c, [])),), tags=("mal",) if mala else ())
+                        text=("⚠ " if re.search(r"[,;#]", c) else "") + c[len("sound/"):],
+                        values=(", ".join(usos.get(c, [])),), tags=("mal",) if mala else ())
             if c == so:
                 t_so.selection_set(str(i))
                 t_so.see(str(i))
@@ -4353,14 +4752,17 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                          else tr("La carpeta sound está vacía: mete ahí tus canciones y pulsa Actualizar"))
         botones_musica()
 
-    # ---- ficha de opciones: combates de cada order y quién está en cada uno
+    # ---- Options tab: matches per order and who is in each one
 
     class Grupos(Iconos):
-        """Una fila por order con sus personajes, que se arrastran de una a otra."""
+        """The opponent board: a row per order, whose characters can be dragged."""
+
         N, PASO, ALTO, CAB = px(52), px(66), px(74), px(215)
-        AYUDA = tr("Arrastra un personaje a otra fila para cambiarle el order, o pulsa + para añadir. Ctrl: elegir varios.")
+        AYUDA = tr("Arrastra un personaje a otra fila para cambiarle el order, o pulsa + para añadir. "
+                   "Ctrl: elegir varios.")
 
         def __init__(self, padre):
+            """Build the mode selector, the canvas and the buttons."""
             super().__init__(lambda d: foto(g.imagen(d, "chars/", (g.motif["retrato"], (9000, 0))), self.N, self.N),
                              self.dibujar)
             self.filas, self.celdas, self.elegidos, self.arrastre, self.encima = [], [], [], None, None
@@ -4400,17 +4802,22 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             c.bind("<Motion>", self.pasar)
             c.bind("<Leave>", lambda e: self.info.config(text=self.AYUDA))
 
-        # -- cuentas
+        # -- calculations
 
         def order(self, e):
+            """Return the order of a character in the mode on screen."""
             return e.orders()["survival" if self.modo.get() == "ordersurvival" else "default"]
 
         def modos(self):
-            """Las opciones de combates que tocan a lo que se está viendo."""
+            """Return the match options that apply to the mode on screen."""
             superv = self.modo.get() == "ordersurvival"
             return [o for o in g.modelo.opciones() if ("survival" in o.modo.lower()) == superv]
 
         def calcular(self):
+            """Work out the board: (rows, ids of those that appear, total opponents).
+
+            Each row is (order, its characters, [(mode, matches)]).
+            """
             tablas, rivales = g.tablas_order(), g.rivales()
             modos = [(o, reparto(o, tablas), orders_que_salen(o, tablas)) for o in self.modos()]
             salen = {id(e) for e in rivales for _, k, si in modos if e.orders().get(k) in si}
@@ -4427,16 +4834,17 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 filas.append((n, grupos.get(n, []), pide))
             return filas, salen, len(rivales)
 
-        # -- dibujo
+        # -- drawing
 
         def dibujar(self):
+            """Redraw the board."""
             if fichas.select() != str(ft):
-                return  # no se ve: ni se pinta ni se leen imágenes
+                return  # not on screen: don't draw or read images
             c = self.c
             c.delete("all")
             try:
                 filas, salen, total = self.calcular()
-            except ErrorGestor:  # las opciones no se entienden; ya se avisa arriba
+            except ErrorGestor:  # unreadable options; already reported above
                 return
             vivos = {id(e) for _, es, _ in filas for e in es}
             self.elegidos = [e for e in self.elegidos if id(e) in vivos]
@@ -4487,15 +4895,18 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 b.state(["!disabled" if self.elegidos else "disabled"])
 
         def nombre(self, e):
+            """Return the display name of a character."""
             return titulo(g.localizar(e.decl, "chars/")[1], mostrar(e.decl))
 
-        # -- cambios
+        # -- changes
 
         def elegir(self, es):
+            """Change the selection and redraw."""
             self.elegidos = es
             self.dibujar()
 
         def mover(self, n, es=None):
+            """Move the given characters, or the selection, to an order."""
             es = list(es or self.elegidos)
             if es and intentar(lambda: g.poner_order(es, self.modo.get(), n)):
                 self.elegidos = es
@@ -4504,6 +4915,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 actualizar_pie()
 
         def mover_escrito(self):
+            """Move the selection to the order typed at the bottom."""
             n = entero(self.a_order.get())
             if n is None or not 0 <= n <= 99:
                 messagebox.showerror(tr("Mover a order:"), tr("Escribe un número de 0 a 99."))
@@ -4511,18 +4923,23 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 self.mover(n)
 
         def anadir(self, n):
+            """Open a dialog to bring characters from other orders into this one."""
             otros = sorted((e for e in g.rivales() if self.order(e) != n), key=lambda e: self.nombre(e).casefold())
-            donde = lambda k: tr("No salen nunca (order 0)") if k == 0 else tr("Order {}", k)
+
+            def donde(k):
+                """Return the readable name of an order."""
+                return tr("No salen nunca (order 0)") if k == 0 else tr("Order {}", k)
+
             elegir_de_lista(donde(n), tr("Marca los personajes que quieras pasar a este grupo."),
                             [("n", tr("Nombre"), 260, True), ("a", tr("Archivo"), 300, True),
                              ("o", tr("Ahora está en"), 200, True)],
                             [((self.nombre(e), mostrar(e.decl), donde(self.order(e))), False, True) for e in otros],
                             tr("Añadir"), lambda ids: self.mover(n, [otros[i] for i in ids]) or True)
 
-        # -- ratón
+        # -- mouse
 
         def bajo(self, ev):
-            """(personaje, order de la fila, ¿es el +?) bajo el puntero."""
+            """Return (character, order of the row, is it the + cell?) under the pointer."""
             x, y = ev.x_root - self.c.winfo_rootx(), ev.y_root - self.c.winfo_rooty()
             if not (0 <= x < self.c.winfo_width() and 0 <= y < self.c.winfo_height()):
                 return None, None, False
@@ -4533,15 +4950,17 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             return None, next((n for a, b, n in self.filas if a <= y < b), None), False
 
         def pasar(self, ev):
+            """Describe what is under the pointer."""
             e, n, mas = self.bajo(ev)
             self.info.config(text=f"{self.nombre(e)} [{mostrar(e.decl)}]" if e else
                              tr("Añadir personajes a este grupo") if mas else self.AYUDA)
 
         def coger(self, ev):
+            """Handle a click: open the + dialog, select, or get ready to drag."""
             e, n, mas = self.bajo(ev)
             self.arrastre = None
             if mas:
-                root.after_idle(lambda: self.anadir(n))  # al soltar el botón ya está abierto el diálogo
+                root.after_idle(lambda: self.anadir(n))  # the dialog opens before the button is released
             elif e is None:
                 self.elegir([])
             elif ev.state & 0x4:
@@ -4554,6 +4973,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                     self.elegir([e])
 
         def arrastrar(self, ev):
+            """Move the dragged image, scroll near the edges and mark the target row."""
             if not self.arrastre:
                 return
             e, _, x0, y0, _ = self.arrastre
@@ -4561,7 +4981,8 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 if abs(ev.x_root - x0) + abs(ev.y_root - y0) < px(7):
                     return
                 im, k = self.pedir(e.decl), len(self.elegidos)
-                self.fantasma.config(image=im or "", compound="left", text=f" ×{k}" if k > 1 else "" if im else self.nombre(e))
+                self.fantasma.config(image=im or "", compound="left",
+                                     text=f" ×{k}" if k > 1 else "" if im else self.nombre(e))
             self.fantasma.place(x=ev.x_root - root.winfo_rootx() + px(12), y=ev.y_root - root.winfo_rooty() + px(12))
             self.fantasma.lift()
             y = ev.y_root - self.c.winfo_rooty()
@@ -4577,6 +4998,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                              else tr("Soltar para pasarlo a order {}", n))
 
         def soltar(self, ev):
+            """Move the dragged characters to the row under the pointer."""
             arrastre, encima = self.arrastre, self.encima
             movido = bool(self.fantasma.winfo_manager())
             self.arrastre = self.encima = None
@@ -4586,7 +5008,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             if movido and encima is not None:
                 self.mover(encima)
             elif arrastre and not movido and arrastre[4]:
-                self.elegir([arrastre[0]])  # clic sin arrastrar sobre uno de varios
+                self.elegir([arrastre[0]])  # plain click on one of several
 
     ft = ttk.Frame(fichas, padding=px(12))
     fichas.add(ft, text=tr("Opciones"))
@@ -4599,15 +5021,17 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
     malas, resumen, conteo = set(), {}, {}
 
     def pintar_opciones():
+        """Rebuild the table with the number of matches per order and mode."""
         for w in fo.winfo_children():
             w.destroy()
-        fo.vars = []  # Tk no conserva las variables por sí solo
+        fo.vars = []  # Tk does not keep the variables alive by itself
         malas.clear()
         resumen.clear()
         conteo.clear()
         ttk.Label(fo, text=tr("Cuántos combates juegas contra personajes de cada order. "
                      "−1 es sin límite y 0 es ninguno.")).grid(row=0, column=0, columnspan=40, sticky="w")
-        ttk.Label(fo, text=tr("Abajo ves quién está en cada order y puedes cambiarlo. También desde la ficha Personajes."),
+        ttk.Label(fo,
+                  text=tr("Abajo ves quién está en cada order y puedes cambiarlo. También desde la ficha Personajes."),
                   style="Nota.TLabel").grid(row=1, column=0, columnspan=40, sticky="w", pady=(0, px(4)))
         try:
             opciones = g.modelo.opciones()
@@ -4634,6 +5058,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                     row=fila, column=c + 1, padx=px(2), pady=(px(5), 0))
 
                 def cambio(*_, v=v, o=o, c=c):
+                    """Apply an edited number, or remember that it is not valid."""
                     n = entero(v.get())
                     if n is None or n < -1:
                         malas.add((id(o), c))
@@ -4650,6 +5075,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             resumen[o.modo][1].grid(row=fila + 1, column=1, columnspan=40, sticky="w")
 
     def actualizar_resumen():
+        """Refresh the board, the character counts and the match summaries."""
         grupos.dibujar()
         if not resumen:
             return
@@ -4661,14 +5087,16 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             l.config(text=f"→ {total}" + (tr(".  En {}.", '; '.join(avisos)) if avisos else ""))
 
     def cambio_ficha(_):
+        """Refresh the tab that has just been opened."""
         if fichas.select() == str(fm):
-            pintar_musica()  # select.def también pone música
+            pintar_musica()  # select.def can set music too
         grupos.dibujar()
     fichas.bind("<<NotebookTabChanged>>", cambio_ficha)
 
-    # ---- barra inferior
+    # ---- bottom bar
 
     def actualizar_pie(mensaje=None):
+        """Update the bottom buttons and the status message."""
         sucio = g.modelo.sucio()
         b_guardar.state(["!disabled" if sucio else "disabled"])
         b_descartar.state(["!disabled" if sucio else "disabled"])
@@ -4677,7 +5105,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         estado.set(mensaje or (tr("Hay cambios sin guardar en select.def.") if sucio else ""))
 
     def refrescar(mensaje=None):
-        """Vuelve a mirar las carpetas; lo que esté sin guardar se conserva."""
+        """Read the folders again, keeping unsaved changes."""
         if not g.modelo.sucio():
             g.recargar()
         g.escanear()
@@ -4694,6 +5122,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         actualizar_pie(mensaje)
 
     def guardar():
+        """Save select.def; return False if it could not be saved."""
         if pers.form.malos or stgs.form.malos or malas:
             messagebox.showerror(tr("No se ha guardado"), tr("Hay algún valor que el juego no puede leer. "
                                     "Corrígelo en la ficha y vuelve a guardar."))
@@ -4706,11 +5135,13 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         return True
 
     def descartar():
+        """Drop the unsaved changes after confirmation."""
         if messagebox.askyesno(tr("Descartar"), tr("¿Descartar todos los cambios sin guardar de select.def?"),
                                icon="warning", default="no") and intentar(g.recargar):
             refrescar(tr("Cambios descartados."))
 
     def deshacer():
+        """Undo the last saved change after confirmation."""
         _, d = g.ultimo_cambio()
         sonido.parar()
         if d and messagebox.askyesno(tr("Deshacer"), tr("¿Deshacer este cambio?\n\n{}", d['cambio'])) \
@@ -4718,6 +5149,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             refrescar(tr("Deshecho: {}", d['cambio']))
 
     def cerrar():
+        """Close the window, offering to save pending changes."""
         if g.modelo.sucio():
             r = messagebox.askyesnocancel(tr("Cambios sin guardar"), tr("¿Guardar los cambios antes de salir?"))
             if r is None or r and not guardar():
@@ -4728,12 +5160,13 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
     relanzar = []
 
     def cambiar_idioma(_):
+        """Save the chosen language and reopen the window with it."""
         global idioma
         nuevo = list(IDIOMAS)[c_idioma.current()]
         c_idioma.selection_clear()
         if nuevo == idioma:
             return
-        if pers.form.malos or stgs.form.malos or malas:  # se perdería lo que está a medio escribir
+        if pers.form.malos or stgs.form.malos or malas:  # half-typed values would be lost
             c_idioma.current(list(IDIOMAS).index(idioma))
             messagebox.showerror(tr("No se ha podido hacer"), tr("Hay algún valor que el juego no puede leer. "
                                     "Corrígelo en la ficha y vuelve a guardar."))
