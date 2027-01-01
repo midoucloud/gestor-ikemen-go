@@ -68,6 +68,10 @@ Changes to characters, stages and matches stay pending until you click **Save**.
 
 **Undo last change** restores the files. If another program has modified them since, it warns you and leaves them alone.
 
+## License
+
+[MIT](LICENSE). It covers the tool and its documentation, not the Ikemen GO content shown in the screenshots.
+
 ## Credits
 
 Unofficial project, not affiliated with the Ikemen GO team or Elecbyte. It includes no characters, stages or music. The screenshots show content that ships with Ikemen GO, by its respective authors, including Elecbyte, Phantom.of.the.Server, SuperFromND and Ohmga Shironeko.

@@ -117,6 +117,10 @@ Instalar solo copia los archivos: después aparecen marcados en la lista de abaj
 - **No se abre un comprimido:** puede estar dañado, tener contraseña o necesitar 7-Zip.
 - **Un MIDI no suena en el juego:** Ikemen GO necesita un SoundFont, configurado en `save/config.ini`.
 
+## Licencia
+
+[MIT](LICENSE). Cubre la herramienta y su documentación, no el contenido de Ikemen GO que se ve en las capturas.
+
 ## Créditos
 
 Proyecto no oficial, sin relación con el equipo de Ikemen GO ni con Elecbyte. No incluye personajes, stages ni música. Las capturas muestran contenido que viene con Ikemen GO, de sus respectivos autores: entre ellos Elecbyte, Phantom.of.the.Server, SuperFromND y Ohmga Shironeko.
