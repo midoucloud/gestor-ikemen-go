@@ -119,6 +119,10 @@ Installing only copies the files. They are then ticked in the bottom list, ready
 - **An archive won't open:** it may be damaged, password-protected, or need 7-Zip.
 - **A MIDI file doesn't play in the game:** Ikemen GO needs a SoundFont, set in `save/config.ini`.
 
+## Changing the code
+
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how each section works, how they connect and where to make each kind of change.
+
 ## License
 
 [MIT](LICENSE). It covers the tool and its documentation, not the Ikemen GO content shown in the screenshots.

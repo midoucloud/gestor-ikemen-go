@@ -1,0 +1,132 @@
+# How the code works
+
+A map of `Gestor Ikemen.pyw` for anyone who is going to change it. The code comments explain each function. This page explains how the parts fit together and where to make each kind of change.
+
+## Overview
+
+One file, standard library only, in two layers:
+
+```
+window   ventana(): Editor, Formulario, Parrilla, Grupos, Sonido…
+            │  calls methods, shows ErrorGestor messages
+            ▼
+disk     Gestor: scans, checks, saves, undoes
+            │
+            ├── SelectDef           editable copy of data/select.def, in memory
+            ├── leer_def            read-only view of any .def
+            ├── sprite_png, componer   images from .sff files
+            └── extraer, es_audio   archives and songs
+```
+
+`Gestor` and everything below it work without the window, so they can be tested from a plain script:
+
+```python
+import importlib.util
+from importlib.machinery import SourceFileLoader
+
+loader = SourceFileLoader("gestor", "Gestor Ikemen.pyw")
+G = importlib.util.module_from_spec(importlib.util.spec_from_loader("gestor", loader))
+loader.exec_module(G)
+
+g = G.Gestor("C:/path/to/a/COPY/of/Ikemen GO")
+print(len(g.chars_disco), len(g.stages_disco), len(g.canciones))
+```
+
+## Sections, in file order
+
+| Section | Main names | What it does |
+|---|---|---|
+| language | `tr`, `EN`, `IDIOMAS` | Spanish texts in the code, English in `EN` |
+| reading .def files | `leer_def`, `texto`, `norm` | Parsing for display and comparison |
+| select.def | `SelectDef`, `Entrada`, `Slot`, `Opcion` | Edits the roster without altering untouched lines |
+| | `reparto`, `orders_que_salen`, `combates` | Works out which matches the game will really play |
+| .sff images | `sprite_png`, `_sff1`, `_sff2` | Sprites to PNG |
+| stage previews | `componer`, `anadir_sprite` | Draws a stage and stores the picture in its `.sff` |
+| songs | `es_audio`, `pausar_propia` | Real audio check, extra music fix |
+| archives | `descomprimir`, `extraer` | `.zip`, `.7z`, `.rar` |
+| disk | `Gestor` | The only code that writes to the game folder |
+| song playback | `Reproductor` | Windows' MFPlay through ctypes |
+| window | `ventana`, `CAMPOS` | The whole interface |
+
+Inside `ventana`:
+
+| Part | Role |
+|---|---|
+| `Sonido` | Playback bar shared by every tab |
+| `Lista` | Tickable list of what is not in the game yet |
+| `Formulario` | Settings of the selected entries, built from `CAMPOS` |
+| `Galeria` | Dialog with stage pictures to tick |
+| `Iconos` | Loads images little by little; base of `Parrilla`, `Tarjetas` and `Grupos` |
+| `Parrilla` | Character grid and stage cards, with drag and drop |
+| `Tarjetas` | Stage cards of the Music tab |
+| `Editor` | A whole tab: grid or list, form and new items |
+| `Grupos` | Board with the characters in each order |
+
+## What happens when…
+
+**The window opens.** `ventana` creates a `Gestor`, which loads `select.def` (`recargar`) and scans the folders (`escanear`). Then `refrescar` draws every tab.
+
+**A field is edited.** `Formulario.cambio` checks the value and calls `Entrada.poner`. Only the model in memory changes. `actualizar_pie` enables **Save** because `SelectDef.sucio` is now true.
+
+**Save is clicked.** `Gestor.guardar_select` refuses if the file has changed on disk. Otherwise it backs up the original and writes the new one, together with the stages that `_ajustar_propias` has to modify.
+
+**A stage's own music is set.** `musica_en_def` calls `Gestor.poner_musica`, which writes the stage's `.def` at once, without waiting for **Save**.
+
+**A package is installed.** `extraer` unpacks it into a temporary folder, `Gestor.analizar` describes its contents, the user chooses, and `Gestor.instalar` copies. Then it is ticked in `Lista`, but not added to the game.
+
+**Undo is clicked.** `Gestor.deshacer` reads the newest `info.json` in `gestor_copias` without a `deshecho` mark. If any file has changed since, it stops before touching anything.
+
+## Where to change things
+
+| To… | Change |
+|---|---|
+| Add a field to a form | Add `(key, label, type)` to `CAMPOS`, and the label to `EN`. Reading, writing and saving already work. |
+| Add a field type | The widget in `Formulario.__init__`, the check in `valido`, and, if it is not shown as written, `Formulario._leer` and `Formulario.cambio` |
+| Add or change a text | Write it in Spanish inside `tr("…")` and add it to `EN`, with the same number of `{}` |
+| Add a language | `IDIOMAS`, and make `tr` choose among dictionaries; today it only knows `EN` |
+| Support another audio format | `AUDIO`, and its signature in `es_audio` |
+| Support another archive format | `COMPRIMIDOS`, its signature in `descomprimir`, and the filters in `instalar_paquetes` and `importar_musica` |
+| Change what gets installed | `Gestor._paquete_personaje` and `Gestor._paquete_stage` |
+| Change which files are essential | `Gestor.falta`; for packages, the two methods above too |
+| Change the look of the stage cards | `carta`, used by both the Stages and Music tabs |
+| Change the look of the character grid | `Parrilla.celda` |
+| Change what dragging does | `Parrilla.calcular` chooses the target and `Parrilla.soltar` applies it |
+| Add a saved setting | `guardar_ajuste` to write it and `leer_ajustes` to read it |
+| Add a game mode | `MODOS` (default matches) and `NOMBRE_MODO` (its label) |
+| Write a file | Always `Gestor._guardar` or `Gestor._guardar_varios`, so that it can be undone |
+
+## Rules to keep
+
+- **Edit bytes, not text.** Files mix encodings. Decode only to show or compare.
+- **Untouched lines stay identical.** Saving without changes must produce the same file.
+- **Expected problems raise `ErrorGestor`** with a text for the user. In the window, wrap the action in `intentar`.
+- **Threads never touch Tk.** Slow work goes through `esperando`.
+- **Every function has an English docstring**, and comments are in English. UI texts are in Spanish, through `tr`.
+- **Try changes on a copy of the game folder**, and check the effect in the game itself.
+
+## How the engine behaves
+
+Found by testing with the real game, and the reason for some code that may look odd:
+
+- A character with a missing essential file stops the game from starting, so `Gestor.anadir` refuses it.
+- Characters in order 0 never appear as opponents. Nor do those in orders without matches, or after an order set to `-1`.
+- Survival uses `ordersurvival` and ignores `order`.
+- Song names with a comma, semicolon or hash cannot be read.
+- If a stage has its own `[Music]` lines, even empty, they are drawn by lot against the extra music. `pausar_propia` comments them out.
+- Colour 0 of a palette is transparent, so previews never use it.
+
+## Names in Spanish
+
+| Name | Meaning | Name | Meaning |
+|---|---|---|---|
+| `entrada` | entry (character or stage) | `ficha` | tab |
+| `nodo` | node of `select.def` | `pie` | bottom bar |
+| `casilla` | cell | `carta` | card |
+| `parrilla` | grid | `cancion` | song |
+| `rival` | opponent | `bucle` | loop |
+| `elegidos` | selected | `marcados` | ticked |
+| `falta` | missing | `fallo` | reason it fails |
+| `sucio` | has unsaved changes | `copia` | backup |
+| `anadir` | add | `quitar` | remove |
+| `guardar` | save | `deshacer` | undo |
+| `pintar`, `dibujar` | draw | `coger`, `arrastrar`, `soltar` | press, drag, drop |

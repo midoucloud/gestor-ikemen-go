@@ -11,6 +11,9 @@ The language is chosen at the bottom left and remembered in gestor_ajustes.json,
 A backup is kept in the "gestor_copias" folder before every change.
 
 UI texts are written in Spanish and go through tr(); their English version is in EN.
+
+Each section starts with a summary of how it works. The full map, the data flow and where to make
+each kind of change are in docs/ARCHITECTURE.md of the repository.
 """
 import ctypes
 import hashlib
@@ -39,6 +42,8 @@ MODOS = {"arcade": [6, 1, 1], "team": [4, 1, 1], "timeattack": [6, 1, 1], "survi
 
 
 # ---------------------------------------------------------------- language
+# UI texts are written in Spanish and wrapped in tr(); EN maps each one to English. A text missing from EN is
+# shown in Spanish.
 
 IDIOMAS = {"es": "Español", "en": "English"}
 idioma = "es"
@@ -363,6 +368,8 @@ EN = {
 
 
 # ---------------------------------------------------------------- reading .def files
+# Small read-only helpers shared by everything else. They never write: to change a file, edit its bytes line by
+# line.
 
 def texto(datos):
     """Decode bytes for display or comparison only; files are always edited as bytes."""
@@ -442,8 +449,11 @@ def entero(s):
 class ErrorGestor(Exception):
     """An expected problem whose message is meant to be shown to the user."""
 
+
 # ---------------------------------------------------------------- select.def
-# The file is turned into nodes. Whatever is not touched comes out identical, byte for byte.
+# The file is turned into nodes. Whatever is not touched comes out identical, byte for byte. Texto, Entrada,
+# Slot and Opcion are the nodes; SelectDef holds them and has every edit operation. Nothing here touches the
+# disk: Gestor.guardar_select() writes the result.
 
 def clave(parte):
     """Return the key of a 'key=value' parameter, or None if it has no '='."""
@@ -760,6 +770,7 @@ class SelectDef:
                     yield from (n.entradas() if isinstance(n, Slot) else [n] if isinstance(n, Entrada) else [])
 
     # ---- structural changes
+    # They take nodes, not positions, and compare them by identity: two entries may have the same text.
 
     def _lugar(self, seccion, nodo):
         """Return (list that contains the node, its slot or None)."""
@@ -1021,6 +1032,8 @@ def combates(opcion, tablas):
 
 
 # ---------------------------------------------------------------- .sff images
+# Decoders for sprite files v1 (PCX) and v2 (RLE8, RLE5, LZ5, PNG, raw). sprite_png() is the way in; the result
+# is always a PNG that Tk can show.
 
 def _rle8(d, total):
     """Decompress an RLE8 sprite of an .sff v2 file, up to the given number of pixels."""
@@ -1255,6 +1268,8 @@ def sprite_png(d, pedidos, fondo=False):
 
 
 # ---------------------------------------------------------------- stage previews
+# componer() draws a stage from its background layers, and anadir_sprite() adds the picture to the .sff so that
+# the game shows it too.
 
 def _leer_png(d):
     """Decode a non-interlaced 8-bit PNG into (width, height, channels, pixels), or None."""
@@ -1557,6 +1572,8 @@ def anadir_sprite(d, par, ancho, alto, rgb):
 
 
 # ---------------------------------------------------------------- songs
+# es_audio() looks inside a file, because downloads are sometimes web pages named .mp3. pausar_propia() is what
+# makes extra music always play.
 
 def _trama_mp3(d, i):
     """Return the length of the MP3 frame that starts at i, or 0 if there is none."""
@@ -1628,6 +1645,8 @@ def pausar_propia(datos, pausar):
 
 
 # ---------------------------------------------------------------- archives
+# Extraction of .zip, .7z and .rar into temporary folders. Their contents are untrusted: nothing may end up
+# outside the folder, and NO_COPIAR lists what is never installed.
 
 COMPRIMIDOS = {".zip", ".7z", ".rar"}
 NO_COPIAR = {".exe", ".bat", ".com", ".scr", ".pif", ".vbs", ".js", ".ps1", ".lnk", ".msi", ".dll", ".url"}
@@ -1709,6 +1728,8 @@ def iguales(a, b):
 
 
 # ---------------------------------------------------------------- disk
+# Gestor is the only class that reads and writes the game folder, and it knows nothing about the window. Every
+# write goes through _guardar(), _guardar_varios() or instalar(), which keep what deshacer() needs.
 
 class Gestor:
     """Everything the manager does on disk, independent of the window."""
@@ -1815,6 +1836,7 @@ class Gestor:
         self.canciones_bien = [c for c in self.canciones if c not in self.canciones_malas]
 
     # ---- images
+    # Results are kept in _imagenes, with the file's date and size in the key, so a changed file is read again.
 
     def _leer_motif(self):
         """Read the grid size, skipped cells and icons of the active screenpack."""
@@ -2006,6 +2028,7 @@ class Gestor:
         return tr("falta {}", ', '.join(falta)) if falta else ""
 
     # ---- what is missing in select.def
+    # escanear() leaves what is on disk in chars_disco and stages_disco; this compares it with the model.
 
     def _cargados(self, seccion, base):
         """Return every path the entries of a section may refer to."""
@@ -2098,6 +2121,7 @@ class Gestor:
                 e.poner(k, "" if n == 1 else str(n))
 
     # ---- stage music
+    # A stage's music can be in its own .def (bgmusic) or in select.def (music=, called extra music here).
 
     def _buscar_cancion(self, valor, carpeta):
         """Return the song in the sound folder that a value points to, or None."""
@@ -2314,6 +2338,7 @@ class Gestor:
         return nueva
 
     # ---- installing downloaded packages
+    # First analizar() describes what would be copied, then instalar() copies what the user has chosen.
 
     def analizar(self, carpetas):
         """Return the characters and stages in extracted folders, and where each file would go."""
@@ -2518,6 +2543,8 @@ class Gestor:
                     break
 
     # ---- writing
+    # Originals go to gestor_copias/<date>/ with an info.json that deshacer() reads. It has 'archivo' for one
+    # file, 'varios' for several, 'nuevos' for installed files and 'renombrado' for a renamed song.
 
     def _con_extra(self, modelo):
         """Return the normalised paths of stages with extra music for the whole match."""
@@ -2654,6 +2681,8 @@ class Gestor:
 
 
 # ---------------------------------------------------------------- song playback
+# A minimal ctypes wrapper around MFPlay. The numbers given to _llamar() are positions in the IMFPMediaPlayer
+# method table.
 
 class Reproductor:
     """Plays a song with the player built into Windows (MFPlay)."""
@@ -2748,6 +2777,8 @@ class Reproductor:
 
 
 # ---------------------------------------------------------------- window
+# Everything else lives inside ventana(), so its classes and functions share root, g (the Gestor), px(), estado
+# and the tabs. CAMPOS defines the fields of each form.
 
 VISIBLE = ["Visible", "Invisible, pero se puede elegir", "Oculto hasta desbloquearlo",
            "Interrogación hasta desbloquearlo"]
@@ -2878,6 +2909,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
     ttk.Label(pie_general, textvariable=estado).pack(side="left")
 
     # ---- song playback, from any tab
+    # There is a single Sonido. Whatever shows a play button adds a function to sonido.avisar to be refreshed.
 
     class Sonido:
         """The playback bar shown at the bottom while a song plays."""
@@ -3048,6 +3080,8 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
     fichas.pack(fill="both", expand=True, padx=px(8), pady=(px(8), 0))
 
     # ---- list of what is not loaded yet
+    # The bottom half of the Characters and Stages tabs. It only collects ticks; adding is done by the function
+    # given to it.
 
     class Lista:
         """The tickable list of what is on disk but not in the game."""
@@ -3130,6 +3164,8 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             return [e for i, e in enumerate(self.items) if self.marcas[str(i)]]
 
     # ---- form for one or several entries
+    # Built from CAMPOS. Edits go straight to the model, in cambio(); invalid fields wait in self.malos and
+    # block saving. The stage's own music is different: it is written to its .def at once.
 
     class Formulario:
         """The form that edits one or several entries at once."""
@@ -3480,6 +3516,8 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             self.ven.after(20, siguiente)
 
     # ---- character grid, as in the screenpack
+    # Parrilla draws and handles the mouse, but the selection belongs to the Treeview of its Editor, which is
+    # always there even when hidden. Iconos loads the images bit by bit.
 
     def escalar(png, ancho, alto):
         """Return the largest PhotoImage that fits in the given width and height."""
@@ -4009,6 +4047,8 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                     self.c.yview_moveto(max(0, y - px(10)) / alto)
 
     # ---- tab with what is in the game and what is missing
+    # Editor joins the grid, the list, the form and the list of new items. estructura() is for changes that move
+    # nodes; cambiado() for edits that only change their texts.
 
     class Editor:
         """A tab with what is in the game, its settings and what can be added."""
@@ -4286,6 +4326,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             self.arrastre = None
 
     # ---- installing from files
+    # Slow work runs in a thread through esperando(). That thread must never touch Tk.
 
     def esperando(mensaje, accion):
         """Run something slow without freezing the window and return (ok, result)."""
@@ -4563,6 +4604,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                   tr("Todos los stages de la carpeta stages ya están en la lista."), True, lambda e: anadir(stgs, e))
 
     # ---- Music tab
+    # The list t_st holds the selected stage, also for the cards. pintar_musica() rebuilds everything.
     fm = ttk.Frame(fichas, padding=px(8))
     fichas.add(fm, text=tr("Música"))
     pie = ttk.Frame(fm)
@@ -4753,6 +4795,8 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         botones_musica()
 
     # ---- Options tab: matches per order and who is in each one
+    # Grupos is the board at the bottom and pintar_opciones() the table at the top. Both edit the same model as
+    # the other tabs.
 
     class Grupos(Iconos):
         """The opponent board: a row per order, whose characters can be dragged."""
@@ -5094,6 +5138,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
     fichas.bind("<<NotebookTabChanged>>", cambio_ficha)
 
     # ---- bottom bar
+    # After any change call actualizar_pie(); after changing files on disk, refrescar().
 
     def actualizar_pie(mensaje=None):
         """Update the bottom buttons and the status message."""
