@@ -10,7 +10,7 @@ One file, standard library only, in two layers:
 window   ventana(): Editor, Formulario, Parrilla, Grupos, Sonido…
             │  calls methods, shows ErrorGestor messages
             ▼
-disk     Gestor: scans, checks, saves, undoes
+disk     Gestor: scans, checks, saves, undoes, redoes
             │
             ├── SelectDef           editable copy of data/select.def, in memory
             ├── leer_def            read-only view of any .def
@@ -46,7 +46,7 @@ print(len(g.chars_disco), len(g.stages_disco), len(g.canciones))
 | stage previews | `componer`, `anadir_sprite` | Draws a stage and stores the picture in its `.sff` |
 | songs | `es_audio`, `mismas_canciones`, `pausar_propia` | Real audio check, duplicates, extra music fix |
 | archives | `descomprimir`, `extraer` | `.zip`, `.7z`, `.rar`; `ErrorDanado` when one is broken |
-| screenpacks | `rejilla`, `filas_vistas`, `poner_claves`, `parrilla_para` | The grid of a `system.def`, and changing single values |
+| screenpacks | `rejilla`, `huecos_de_lista`, `filas_vistas`, `poner_claves`, `parrilla_para` | The grid of a `system.def`, and changing single values |
 | | `leer_colocacion`, `poner_colocacion`, `agrupar_para` | Where each character is, and grouping them to fit |
 | disk | `Gestor` | The only code that writes to the game folder |
 | song playback | `Reproductor` | Windows' MFPlay through ctypes |
@@ -62,13 +62,14 @@ Inside `ventana`:
 | `ayuda`, `numerico`, `sin_rueda` | The (i) with its text, the digits-only box, and protection from the mouse wheel |
 | `Galeria` | Dialog with pictures to tick: stages, or the colours of a character |
 | `Iconos` | Loads images little by little; base of `Parrilla`, `Tarjetas` and `Grupos` |
-| `Parrilla` | Character grid and stage cards, with drag and drop |
+| `Parrilla` | Character grid and stage cards, with drag and drop. `seguida` tells the two character views apart, and `medir` adapts it to the screenpack in use every time it is drawn |
 | `Tarjetas` | Stage cards of the Music tab |
 | `Editor` | A whole tab: grid or list, form and new items |
 | `Grupos` | Board with the characters in each order |
 | `Packs` | Screenpacks tab: the table, the details (`datos`) and the drawing |
+| `musica_del_pack` | Dialog with the music of each screen of a screenpack |
 | `cambiar_pack` | Dialog with the ways of placing the characters |
-| `ver_copias`, `podar` | Backups dialog, and applying the space limit |
+| `Copias`, `podar` | Backups tab, and applying the total and the space limit |
 
 ## What happens when…
 
@@ -82,7 +83,7 @@ Inside `ventana`:
 
 **Save is clicked.** `Gestor.guardar_select` refuses if the file has changed on disk. Otherwise it backs up the original and writes the new one, together with the stages that `_ajustar_propias` has to modify.
 
-**A stage's own music is set.** `musica_en_def` calls `Gestor.poner_musica`, which writes the stage's `.def` at once, without waiting for **Save**. The song comes from `poner` in the Music tab, which then selects the next stage if the filter hides this one, or from the `elegir_cancion` dialog opened by `Formulario`.
+**A stage's own music is set.** `musica_en_def` calls `Gestor.poner_musica`, which writes the stage's `.def` at once, without waiting for **Save**. The song comes from `poner` in the Music tab, which then selects the next stage if the filter hides this one, or from the `elegir_cancion` dialog opened by `Formulario`. Both functions take a list of stages: the form passes every stage on screen (`Formulario.rutas`, a whole slot if that is what is selected), and they are saved as one change. `_con_cancion` prepares each file first, so nothing is written if one of them fails.
 
 **Something is typed in a search box.** `buscador` calls the function that redraws its list, and that one keeps what `coincide` accepts. In the Music tab, `datos["todos"]` has every stage and `datos["stages"]` only those on screen. `Galeria.ordenar` hides the rest, which keep their tick.
 
@@ -94,11 +95,17 @@ Inside `ventana`:
 
 **The screenpack is switched.** `cambiar_pack` shows what `Gestor.opciones_pack` offers and calls `Gestor.usar_pack`. That one writes the `Motif` line, makes the `system.def` read `data/select.def`, and places the characters or changes the grid, all as one change. The placement being left is kept in the settings under `colocaciones`, and the grid a screenpack came with under `parrillas`.
 
-**A backup is deleted.** `Gestor.borrar_copias` only accepts undone changes, or the oldest ones without gaps, because undo goes from last to first. `podar` runs after saving and refreshing, and does nothing unless the user has set a limit.
+**The gaps of a screenpack are found.** `huecos_de_lista` reads the select.def that comes with the screenpack and returns the cells filled with names that are not characters (`NOMBRE_HUECO`). `Gestor._con_huecos` adds them to the parsed `system.def`, so limits, drawings and placements already count them, and `usar_pack` writes them as `cell.column-row.skip = 1`. They never go in the user's select.def. If a `system.def` already skips any cell, its list is not looked at again, or the gaps would add up every time. `parrilla_para` moves the gaps and the cursors' starting cells to the smaller grid.
+
+**A screenpack's music is changed.** `musica_del_pack` lists `Gestor.musica_pack` and calls `Gestor.poner_musica_pack`, which writes the `[Music]` section of that `system.def` at once. `_canciones_packs` makes those songs count as used, blocks deleting them, and lets `arreglar_cancion` update their name.
+
+**A backup is deleted.** `Gestor.borrar_copias` only accepts undone changes, or the oldest ones without gaps, because undo goes from last to first. Those that can be redone only go all together. `podar` runs from `actualizar_pie` whenever there is a new last change, and does nothing unless the user has set a limit. `Gestor.podar_copias` deletes the undone ones first and then the oldest; the total counts both, and never the ones that can be redone.
 
 **Something is a duplicate.** Files are compared by content, never by name. `mismas_canciones` groups songs with the same sound, ignoring .mp3 tags. `Gestor._personaje_igual` and `Gestor._stage_igual` look for an installed twin of a package; for stages, the name, music and preview may differ, and for characters, the colour and quotes (`sin_ajustes`). They only add a note and remove the tick. `borrar_repetidas` shows `Gestor.repetidas` and calls `Gestor.borrar` with the songs to use instead.
 
-**Undo is clicked.** `Gestor.deshacer` reads the newest `info.json` in `gestor_copias` without a `deshecho` mark. If any file has changed since, it stops before touching anything. A screenpack switch is undone by value (`motif` in `info.json`), not by restoring `config.ini`, because the game writes that file too.
+**Undo is clicked.** `Gestor.deshacer` reads the newest `info.json` in `gestor_copias` without a `deshecho` mark. If any file has changed since, it stops before touching anything. A screenpack switch is undone by value (`motif` in `info.json`), not by restoring `config.ini`, because the game writes that file too. Before finishing, it leaves in the backup folder what redoing needs (`despues0`, `despues1`…, and installed files in `borrado`) and a `deshecho` file. That file is empty if an old version undid the change, which then can't be redone.
+
+**The user goes back to a change.** `Gestor.pasos` lists the backups to go through and `Gestor.restaurar` calls `Gestor.deshacer` on each one, newest first. For a change that can be redone it calls `Gestor.rehacer`, oldest first. `Gestor.copias` marks as `rehacible` only those undone after the last change that stands, so any new change closes the way forward. If one step fails, the ones already taken are reverted. Each step is all or nothing too, thanks to `_aplicar`.
 
 ## Where to change things
 
@@ -126,9 +133,12 @@ Inside `ventana`:
 | Change the look of the character grid | `Parrilla.celda` |
 | Change what dragging does | `Parrilla.calcular` chooses the target and `Parrilla.soltar` applies it |
 | Add a way of placing characters | `Gestor.opciones_pack` and `Gestor.usar_pack`, and its text in `cambiar_pack` |
+| Add a screen that can have music | `PANTALLAS_MUSICA`, and its name to `EN` |
+| Recognise another name used for gaps | `NOMBRE_HUECO` |
 | Change what is shown about a screenpack | `Packs.datos` |
 | Change what is never copied from a download | `PROGRAMAS` |
-| Change the backup limits offered, or how many are always kept | `LIMITES` and `MINIMO_COPIAS` |
+| Change the backup limits offered, or how many the space limit always keeps | `Copias.TOTALES`, `Copias.LIMITES` and `MINIMO_COPIAS` |
+| Save a new kind of change | Add what it needs to `info.json`, and teach both `Gestor.deshacer` and `Gestor.rehacer` to use it |
 | Add a saved setting | `guardar_ajuste` to write it and `leer_ajustes` to read it |
 | Add a game mode | `MODOS` (default matches) and `NOMBRE_MODO` (its label) |
 | Write a file | Always `Gestor._guardar` or `Gestor._guardar_varios`, so that it can be undone |
@@ -157,6 +167,8 @@ Found by testing with the real game, and the reason for some code that may look 
 - The colour on the select screen is the first number of `pal.defaults` that exists. As an opponent, a character uses the first one that is not taken.
 - `pal.defaults` is read up to the first space after a number, so it is written without spaces.
 - A file named in a `system.def` is looked for next to it, then in the game folder, then in `data`; each time also inside `font/` for fonts. So a screenpack with its own `select.def` would hide the user's.
+- With `cell.column-row.skip = 1` in `[Select Info]`, the engine moves the character that would go there to the next cell, and the cursor jumps over it.
+- Each screen of a screenpack plays its own `.bgm` from `[Music]`. A section in the game's language, such as `[en.Music]`, wins key by key.
 - Characters beyond rows × columns are loaded and appear as opponents, but can't be picked. Rows that fall off the screen can be picked without being seen.
 - A missing font or song doesn't stop the game. Without its pictures a screenpack opens, but nothing can be seen. Without `fight.def` the game uses the one in `data`, and if there is none it doesn't start.
 - `.act` files store their 256 colours backwards.
@@ -177,6 +189,6 @@ Found by testing with the real game, and the reason for some code that may look 
 | `falta` | missing | `fallo` | reason it fails |
 | `sucio` | has unsaved changes | `copia` | backup |
 | `anadir` | add | `quitar` | remove |
-| `guardar` | save | `deshacer` | undo |
+| `guardar` | save | `deshacer`, `rehacer` | undo, redo |
 | `colocaciones` | placements | `podar` | prune |
 | `pintar`, `dibujar` | draw | `coger`, `arrastrar`, `soltar` | press, drag, drop |

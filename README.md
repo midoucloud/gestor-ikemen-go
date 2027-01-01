@@ -8,7 +8,7 @@ Una ventana sencilla para organizar tu [Ikemen GO](https://github.com/ikemen-eng
 
 ## Qué puedes hacer
 
-- **Personajes:** ordenarlos en una parrilla como la de tu screenpack, juntarlos en slots, desactivarlos y elegir su stage, su música o su IA cuando son tu rival.
+- **Personajes:** ordenarlos en una parrilla, seguidos o igual que en tu screenpack, juntarlos en slots, desactivarlos y elegir su stage, su música o su IA cuando son tu rival.
 - **Colores y frases:** ver cada personaje con todos sus colores, elegir con cuál sale en el menú y editar lo que dice al ganar.
 - **Stages:** verlos con imagen, ordenarlos, agruparlos y generar la vista previa de los que no la tienen.
 - **Instalar desde archivo:** añadir personajes y stages desde `.zip`, `.7z` o `.rar`.
@@ -16,7 +16,7 @@ Una ventana sencilla para organizar tu [Ikemen GO](https://github.com/ikemen-eng
 - **Combates:** decidir cuántos combates hay de cada `order`, quién está en cada uno y quién no sale nunca.
 - **Screenpacks:** instalarlos, verlos dibujados, cambiar de uno a otro y recolocar a los personajes que no quepan.
 - **Borrar:** personajes, stages, canciones y screenpacks, con doble confirmación y vuelta atrás.
-- **Deshacer:** antes de cada cambio se guarda una copia del original.
+- **Deshacer:** antes de cada cambio se guarda una copia del original, y puedes volver a cualquier punto anterior.
 - **Idioma:** español o inglés.
 
 ## Requisitos
@@ -64,6 +64,8 @@ Los cambios de personajes, stages y combates quedan pendientes hasta que pulses 
 
 ![Pestaña Personajes](docs/personajes.png)
 
+- Arriba a la izquierda eliges cómo verlos. **Parrilla** los pone seguidos, sin los huecos del screenpack, y es la más cómoda para configurar. **Como el screenpack** usa sus mismas filas, columnas y huecos. **Lista** es una tabla con los ajustes. Las tres sirven para lo mismo, y el gestor recuerda cuál usas.
+- Al pasar el ratón por un personaje, abajo dice en qué fila y columna sale en el juego.
 - Arrastra un personaje **al centro** de otro para juntarlos en un slot, o **a un borde** para ponerlo antes o después.
 - A la derecha configuras el que elijas. Con Ctrl o Mayús eliges varios. Pasa el ratón por la **ⓘ** de cada campo para ver qué hace.
 - **Order de rival** y **Order en Supervivencia** solo admiten números. Con 0 no saldrá nunca de rival, y te avisa también si ningún combate usa ese número.
@@ -85,6 +87,7 @@ Instalar solo copia los archivos: después aparecen marcados en la lista de abaj
 - Cambia entre **Imágenes** y **Lista** arriba a la izquierda. En las dos puedes arrastrar.
 - **Generar vistas previas…** crea la imagen de los stages que no la tienen. Las ves antes de guardarlas, y luego salen también en el juego.
 - El botón **Música**, a la derecha, abre la lista de canciones. Busca por texto, escucha con doble clic y elige con Intro. Arriba salen las que nadie usa todavía.
+- **Un grupo entero:** si eliges una casilla con número, sin entrar en una variante, la canción se pone en todos los stages del grupo. Si eliges una variante en la fila **En este slot**, cambia solo esa. También vale con varios stages elegidos. **(varios)** quiere decir que no tienen la misma canción. Un solo **Deshacer último cambio** devuelve todo el grupo a como estaba.
 
 ### Música
 
@@ -120,13 +123,21 @@ Todos los screenpacks usan tus mismos personajes, stages y opciones. Al elegir u
   - **Juntarlos en slots:** cada casilla guarda varios. El screenpack no cambia.
   - **Hacer más casillas, más pequeñas:** cambia la parrilla en el `system.def`. Luego puedes volver a la original.
   - **Dejarlos como están:** los que sobran no se pueden elegir, pero salen de rivales.
+- **Poner o cambiar música…** enseña qué canción tiene cada pantalla (portada, selección, victoria, opciones…) y marca en rojo las que no suenan. Ahí puedes escucharla, elegir otra de tu carpeta `sound` o dejar la pantalla sin música.
+- **Huecos:** algunos screenpacks dejan casillas vacías a propósito, porque encima van los retratos grandes. El gestor las busca en la lista de ejemplo que trae el screenpack y, al usarlo, hace que tus personajes las salten. Tu lista de personajes no cambia, así que los huecos no pasan de un screenpack a otro. Si ya lo estabas usando, pulsa **Colocar personajes…**.
 - El gestor recuerda cómo tenías colocados a los personajes en cada screenpack y te ofrece recuperarlo al volver.
 
 ### Copias de seguridad
 
-**Copias…**, abajo, enseña cada cambio guardado y lo que ocupa. Como los cambios se deshacen del último al primero, al borrar una copia se borran también las anteriores. Lo borrado de ahí no se recupera.
+Cada vez que guardas, instalas, importas o borras algo, el gestor guarda lo que había antes. La pestaña enseña todos esos cambios, del más nuevo al más antiguo, y la línea azul marca cómo está el juego ahora.
 
-Con **Límite** el gestor borra solo las más antiguas cuando pasan de ese tamaño. Las de los últimos 20 cambios se conservan siempre. Si no eliges ninguno, no borra nada por su cuenta.
+![Copias de seguridad](docs/copias.png)
+
+- **Volver a antes de este cambio…** deja el juego como estaba justo antes del cambio elegido. Se deshacen ese y todos los posteriores, y antes te los enseña. También vale el doble clic.
+- **Rehacer hasta este cambio…** hace el camino contrario. Los cambios deshechos quedan por encima de la línea azul y se pueden rehacer hasta que hagas otro cambio nuevo.
+- Si uno de los archivos se ha modificado después con otro programa, el gestor te dice en qué cambio está el problema y no toca nada.
+- **Cambios** es el total de copias que se guardan, y **Espacio máximo**, lo que pueden ocupar. Al guardar algo que se pase, se borran solas las más antiguas. El límite de espacio conserva siempre los últimos 20 cambios; el total no. Si no eliges ninguno, no se borra nada.
+- **Borrar esta y las anteriores** y **Borrar las ya deshechas** las quitan a mano, con doble confirmación. Lo borrado de ahí no se recupera.
 
 ### Borrar
 
@@ -135,8 +146,8 @@ Con **Límite** el gestor borra solo las más antiguas cuando pasan de ese tama�
 - **Personajes y stages:** primero tienen que estar fuera del juego. Pulsa **Desactivar** y **Guardar**. Los que están sin cargar se pueden borrar directamente.
 - No deja borrar lo que otra cosa necesita: un stage asignado a un personaje, una carpeta compartida con un personaje activo, o archivos que usan la configuración del juego o el screenpack.
 - **Screenpacks:** no se puede borrar el que estás usando ni uno del que dependa otro.
-- **Canciones:** se pueden borrar aunque se estén usando. Los stages y personajes que las usaban se quedan sin esa música.
-- **Deshacer último cambio** lo devuelve todo. Lo borrado espera en `gestor_copias`, así que sigue ocupando espacio hasta que lo borres desde **Copias…**
+- **Canciones:** se pueden borrar aunque se estén usando. Los stages y personajes que las usaban se quedan sin esa música. Las que usa un screenpack no se pueden borrar hasta que le pongas otra.
+- **Deshacer último cambio** lo devuelve todo. Lo borrado espera en `gestor_copias`, así que sigue ocupando espacio hasta que lo borres desde la pestaña **Copias de seguridad**
 
 ## Qué archivos toca
 
@@ -144,7 +155,7 @@ Con **Límite** el gestor borra solo las más antiguas cuando pasan de ese tama�
 |---|---|
 | `data/select.def` | Al pulsar Guardar. Conserva tus comentarios. |
 | `save/config.ini` | Al cambiar de screenpack. Solo la línea `Motif`. |
-| El `system.def` de un screenpack | Al usarlo, para que lea tu `select.def`, y al cambiar su parrilla. |
+| El `system.def` de un screenpack | Al usarlo, para que lea tu `select.def` y salte los huecos de los retratos, y al cambiar su parrilla o su música. |
 | El `.def` de un stage | Al ponerle o quitarle música. |
 | El `.def` de un personaje | Al elegir su color en el menú (`pal.defaults`). |
 | El `.cns` de un personaje | Al guardar sus frases de victoria (`[Quotes]`). |
@@ -152,7 +163,7 @@ Con **Límite** el gestor borra solo las más antiguas cuando pasan de ese tama�
 | `chars/`, `stages/`, `sound/`, `data/` | Al instalar o importar. Solo añade archivos, nunca pisa los que hay. Al borrar, pasan a `gestor_copias`. |
 | El nombre de una canción | Al usar **Arreglar nombre…** |
 | `gestor_copias/` | Copias de seguridad para deshacer, y lo borrado. |
-| `gestor_ajustes.json` | Idioma, volumen, vistas elegidas, límite de las copias, y cómo estaban los personajes y la parrilla en cada screenpack. |
+| `gestor_ajustes.json` | Idioma, volumen, vistas elegidas, total y límite de las copias, y cómo estaban los personajes y la parrilla en cada screenpack. |
 
 **Deshacer último cambio** devuelve los archivos a como estaban. Si otro programa los ha modificado después, avisa y no los toca.
 

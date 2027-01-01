@@ -17,7 +17,9 @@ Each section starts with a summary of how it works. The full map, the data flow 
 each kind of change are in docs/ARCHITECTURE.md of the repository.
 """
 import ctypes
+import errno
 import hashlib
+import itertools
 import json
 import mmap
 import os
@@ -32,6 +34,7 @@ import time
 import unicodedata
 import zipfile
 import zlib
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
@@ -39,6 +42,13 @@ AUDIO = {".mp3", ".ogg", ".wav", ".flac", ".mid", ".midi", ".mod", ".xm", ".it",
 COPIAS = "gestor_copias"
 BORRADO = "borrado"  # where deleted files wait, inside their backup folder
 AJUSTES = "gestor_ajustes.json"  # only created when a setting changes
+# Screens of a screenpack that can have music: {key in its [Music] section: name}
+NOMBRE_HUECO = re.compile(r"[\W_]*|.*\b(?:empty|blank|dummy|null|none|vac[ií]o)\b.*")  # not a character, in a list
+PANTALLAS_MUSICA = {"title.bgm": "Portada y menú", "select.bgm": "Selección de personaje",
+                    "vs.bgm": "Presentación del combate", "victory.bgm": "Victoria",
+                    "continue.bgm": "Pantalla de continuar", "continue.end.bgm": "Fin del juego",
+                    "results.bgm": "Resultados", "hiscore.bgm": "Récords",
+                    "option.bgm": "Opciones", "replay.bgm": "Repeticiones"}
 MINIMO_COPIAS = 20  # the space limit never deletes the backups of the last changes
 # Files that are never copied from a downloaded screenpack: programs and scripts
 PROGRAMAS = {".exe", ".dll", ".bat", ".com", ".scr", ".msi", ".ps1", ".vbs", ".js", ".lua", ".lnk", ".reg", ".url"}
@@ -66,6 +76,84 @@ def tr(s, *datos):
 
 
 EN = {
+    "{} ha cambiado desde que se instaló, así que no lo quito.": "{} has changed since it was installed, so it stays.",
+    "{} ha cambiado desde que se deshizo, así que no lo toco.": "{} has changed since it was undone, so it stays.",
+    "No hay ningún cambio que rehacer.": "There is no change to redo.",
+    "No puedo mover {}: ya hay otra cosa en su sitio o falta el archivo.":
+        "Can't move {}: something else is in its place or the file is missing.",
+    "Los cambios que se pueden rehacer se borran todos a la vez.":
+        "The changes that can be redone are all deleted together.",
+    "Ese cambio ya se deshizo y después hiciste otros, así que no se puede rehacer.":
+        "That change was undone and you made others later, so it can't be redone.",
+    "No he cambiado nada, porque no se puede pasar de este cambio:\n\n{} · {}\n\n{}":
+        "Nothing has changed, because there is no way past this change:\n\n{} · {}\n\n{}",
+    "Todos": "All of them",
+    "Los últimos {}": "The last {}",
+    "Cada vez que guardas, instalas, importas o borras algo, el gestor guarda aquí lo que había antes. Elige un "
+    "cambio para dejar el juego como estaba justo antes de hacerlo.":
+        "Every time you save, install, import or delete something, what was there before is kept here. Pick a change "
+        "to leave the game as it was just before making it.",
+    "Cuántas copias guardar": "How many backups to keep",
+    "Cambios:": "Changes:",
+    "Espacio máximo:": "Space limit:",
+    "Al pasarse, se borran solas las más antiguas.": "Beyond that, the oldest ones are deleted on their own.",
+    "● Así está el juego ahora": "● This is how the game is now",
+    "se puede rehacer": "can be redone",
+    "Ahora hay {} y ocupan {}.": "Now there are {}, taking up {}.",
+    "Rehacer hasta este cambio ({})…": "Redo up to this change ({})…",
+    "Volver a antes de este cambio ({})…": "Go back to before this change ({})…",
+    "Volver a antes de este cambio…": "Go back to before this change…",
+    "… y {} más": "… and {} more",
+    "Borrar esta y las anteriores": "Delete this and older ones",
+    "¿Borrar {} copias ({})?\n\n{} de esos cambios ya no se podrán deshacer ni rehacer.":
+        "Delete {} backups ({})?\n\n{} of those changes can't be undone or redone any more.",
+    "¿Volver a hacer estos cambios ({})?\n\n{}": "Redo these changes ({})?\n\n{}",
+    "¿Dejar el juego como estaba antes del {}?\n\nSe deshacen estos cambios ({}):\n{}\n\nNo se pierden: puedes "
+    "rehacerlos desde aquí mientras no hagas otro cambio nuevo.":
+        "Leave the game as it was before {}?\n\nThese changes will be undone ({}):\n{}\n\nThey aren't lost: you can "
+        "redo them from here until you make another change.",
+    "Rehechos {} cambios. Reinicia el juego para verlo.": "{} changes redone. Restart the game to see it.",
+    "Deshechos {} cambios. Reinicia el juego para verlo.": "{} changes undone. Restart the game to see it.",
+    "Ahora hay {} más que ese total. ¿Borrar las más antiguas?\n\nEsos cambios ya no se podrán deshacer, y lo que "
+    "borraste del juego en ellos no se podrá recuperar.":
+        "There are {} more than that total. Delete the oldest ones?\n\nThose changes can't be undone any more, and "
+        "what you deleted from the game in them can't be recovered.",
+    "Ahora ocupan {} más que ese límite. ¿Borrar las más antiguas hasta que quepan?\n\nLas de los últimos {} cambios "
+    "no se borran por el espacio.":
+        "They take up {} more than that limit. Delete the oldest ones until they fit?\n\nThose of the last {} "
+        "changes are never deleted because of space.",
+    "Como el screenpack": "Like the screenpack",
+    "Huecos": "Gaps",
+    "{} casillas vacías a propósito, para los retratos.": "{} cells empty on purpose, for the portraits.",
+    "Tus personajes las saltan.": "Your characters skip them.",
+    "Ahora tus personajes las ocupan: pulsa Colocar personajes… para arreglarlo.":
+        "Your characters are in them now: click Place characters… to fix it.",
+    "Al usarlo, tus personajes las saltarán.": "When you use it, your characters will skip them.",
+    "Se saltan los huecos que el screenpack deja para los retratos.":
+        "The gaps that the screenpack leaves for the portraits are skipped.",
+    "{} stages": "{} stages",
+    "Portada y menú": "Title and menu",
+    "Presentación del combate": "Versus screen",
+    "Victoria": "Victory",
+    "Pantalla de continuar": "Continue screen",
+    "Fin del juego": "Game over",
+    "Resultados": "Results",
+    "Récords": "High scores",
+    "Repeticiones": "Replays",
+    "falta el archivo": "the file is missing",
+    "Música de {} en {}: {}": "Music of {} in {}: {}",
+    "Screenpack {}": "Screenpack {}",
+    "el screenpack {}": "the screenpack {}",
+    "Poner o cambiar música…": "Set or change music…",
+    "(textos; funciona sin ellos)": "(texts; it works without them)",
+    "{} de {} pantallas tienen canción.": "{} of {} screens have a song.",
+    "No suena en: {}.": "It doesn't play in: {}.",
+    "Música de {}": "Music of {}",
+    "Elige una pantalla y ponle una canción de tu carpeta sound. Se guarda al momento y se puede deshacer.":
+        "Pick a screen and give it a song from your sound folder. It is saved at once and can be undone.",
+    "suena": "plays",
+    "Elegir canción…": "Choose song…",
+    "Música guardada. Reinicia el juego para oírla.": "Music saved. Restart the game to hear it.",
     "{} está dañado o le falta una parte. Vuelve a descargarlo.": "{} is damaged or incomplete. Download it again.",
     "No hay casillas suficientes para agrupar a los personajes.":
         "There are not enough cells to group the characters.",
@@ -116,7 +204,6 @@ EN = {
         "a list instead of a grid: each row is a group and you go through its characters with left and right.",
     "Imprescindible": "Essential",
     "Faltan": "Missing",
-    "(textos o música; funciona sin ellos)": "(texts or music; it works without them)",
     "Dibujando…": "Drawing…",
     "No se puede dibujar este fondo.": "This background can't be drawn.",
     "Como los tenías con este screenpack": "As you had them with this screenpack",
@@ -168,28 +255,22 @@ EN = {
     "Estado": "State",
     "deshecho": "undone",
     "se puede deshacer": "can be undone",
-    "Cada cambio guarda aquí lo que había antes, para poder deshacerlo. Hay {} copias y ocupan {}. Si borras "
-    "una, se borran también las anteriores, y esos cambios ya no se podrán deshacer. El juego no se toca.":
-        "Each change keeps here what there was before, so that it can be undone. There are {} backups, taking "
-        "up {}. If you delete one, the older ones go too, and those changes can no longer be undone. The game "
-        "is not touched.",
     "Borrar esta y las anteriores ({}, {})": "Delete this and older ones ({}, {})",
     "Borrar las ya deshechas ({})": "Delete those already undone ({})",
-    "¿Borrar {} copias ({})?\n\n{} de esos cambios ya no se podrán deshacer.":
-        "Delete {} backups ({})?\n\n{} of those changes can no longer be undone.",
     "Última comprobación: estas copias se borran para siempre. Lo que borraste del juego y esté en ellas "
     "tampoco se podrá recuperar.\n\n¿Seguro?":
         "Last check: these backups are deleted for good. What you deleted from the game and is in them can't "
         "be recovered either.\n\nAre you sure?",
-    "Ahora ocupan {} más que ese límite. ¿Borrar las más antiguas hasta que quepan?\n\nLas de los últimos {} "
-    "cambios no se borran nunca.":
-        "They now take up {} more than that limit. Delete the oldest ones until they fit?\n\nThose of the last "
-        "{} changes are never deleted.",
     "Cerrar": "Close",
-    "Límite:": "Limit:",
-    "Copias…": "Backups…",
-    "La canción del stage. Se guarda al elegirla en su archivo .def.":
-        "The stage's song. It is saved in its .def file as soon as you pick it.",
+    "La canción del stage. Se guarda al elegirla en su archivo .def. Si eliges un grupo entero, o varios stages, se "
+    "pone en todos.":
+        "The stage's song. It is saved in its .def file when you pick it. If you select a whole group, or several "
+        "stages, it is set in all of them.",
+    "Música de {} stages: {}": "Music of {} stages: {}",
+    "Stages con puntos de bucle ajustados a su canción anterior: {}.\n\n"
+    "¿Borrarlos para que la nueva suene entera? (recomendado)":
+        "Stages with loop points set for their previous song: {}.\n\n"
+        "Clear them so the new one plays in full? (recommended)",
     "La del juego": "The game's own",
     "1 (muy fácil)": "1 (very easy)",
     "8 (muy difícil)": "8 (very hard)",
@@ -431,8 +512,6 @@ EN = {
     "ya lo tienes": "you already have it",
     "ya hay otro con ese nombre: se instala aparte": "the name is already taken: it's installed separately",
     "ya tienes otro archivo distinto en {}": "you already have a different file at {}",
-    "{} ha cambiado desde que se instaló, así que no lo borro.":
-        "{} has changed since it was installed, so it won't be deleted.",
     "Abriendo los archivos…": "Opening the files…",
     "Instalando…": "Installing…",
     "Instalar {}": "Install {}",
@@ -564,7 +643,7 @@ EN = {
     "En este slot ({}):": "In this slot ({}):",
     "Elige una casilla con número para ver su slot.": "Select a cell with a number to see its slot.",
     "el slot de ": "the slot of ",
-    "Fila {}, columna {}: ": "Row {}, column {}: ",
+    "En el juego, fila {}, columna {}: ": "In the game, row {}, column {}: ",
     ". Ojo: {}": ". Warning: {}",
     "Suéltalo sobre una casilla.": "Drop it on a cell.",
     "Soltar para juntar en un slot con ": "Drop to group in a slot with ",
@@ -2365,6 +2444,26 @@ def rejilla(si):
     return filas, columnas, set() if len(saltar) >= filas * columnas else saltar
 
 
+def huecos_de_lista(datos, si):
+    """Return the cells {(column, row)} that a screenpack's own select.def leaves empty on purpose.
+
+    Authors fill the cells behind the big portraits with names that are not characters, such as 'empty', '-/' or
+    '== BLANK. PORTRAIT AREA =='. Those at the end of the list don't count: they are just room for more characters. If
+    the system.def already says which cells are skipped, be it the author or the manager, there is nothing to work out.
+    """
+    filas, columnas, saltar = rejilla(si)
+    if saltar:
+        return set()
+    nombres = [(n.entradas()[0] if isinstance(n, Slot) else n).decl.strip().lower()
+               for n in SelectDef(datos).visibles("characters") if ocupa(n)]
+    veces = Counter(nombres)
+    vacias = [x in ("dummyslot", "skipslot") or veces[x] > 1 and bool(NOMBRE_HUECO.fullmatch(x)) for x in nombres]
+    while vacias and vacias[-1]:
+        vacias.pop()
+    celdas = ((c, f) for f in range(filas) for c in range(columnas))
+    return {celda for celda, vacia in zip(celdas, vacias) if vacia}
+
+
 def filas_vistas(si, alto):
     """Return how many rows of the grid can be seen on a screen of the given height; some screenpacks have more."""
     alto_celda, sep = _dos(si.get("cell.size"), 27, 27)[1], (_numeros(si.get("cell.spacing")) or [2])[:2][-1]
@@ -2409,26 +2508,41 @@ def poner_claves(datos, seccion, valores):
     return b"".join(salida)
 
 
+def claves_huecos(huecos):
+    """Return the [Select Info] values that make the game skip some cells."""
+    return {f"cell.{c}-{f}.skip": "1" for f, c in sorted((f, c) for c, f in huecos)}
+
+
 def parrilla_para(si, pantalla, cuantos):
     """Work out a grid with smaller cells that takes up the same space and holds more characters.
 
     'si' are the values of [Select Info] and 'pantalla' the (width, height) of the screenpack's screen. Returns
     (rows, columns, {key: value to write}), or None if it can't be done or the cells would be too small to see.
     """
-    filas, columnas = filas_vistas(si, pantalla[1]), rejilla(si)[1]
+    filas, (_, columnas, saltar) = filas_vistas(si, pantalla[1]), rejilla(si)
     cw, ch = _dos(si.get("cell.size"), 27, 27)
     sep = _numeros(si.get("cell.spacing")) or [2.0]
     sx, sy = sep[0], sep[:2][-1]
-    if cw < 2 or ch < 2 or any(re.match(r"cell\.[\d*]+-[\d*]+\.", k) for k in si):
+    if cw < 2 or ch < 2 or any(re.match(r"cell\.[\d*]+-[\d*]+\.(?!skip$)", k) for k in si):
         return None  # a list instead of a grid, or cells placed one by one
     total_w, total_h = columnas * (cw + sx), filas * (ch + sy)
+
+    def tapadas(cols, fils, w, h, f):
+        """Return the cells of the new grid that fall on a skipped cell of the old one."""
+        def toca(i, lado, sep, paso):
+            """Return which old columns (or rows) a new one covers, leaving out a thin edge."""
+            a = i * (lado + sep * f)
+            return range(int((a + lado * .15) / paso), int((a + lado * .85) / paso) + 1)
+        return {(c, y) for y in range(fils) for c in range(cols) if saltar and any(
+            (i, j) in saltar for i in toca(c, w, sx, cw + sx) for j in toca(y, h, sy, ch + sy))}
     for w in range(int(cw) - 1, 0, -1):
         if w * 1280 / pantalla[0] < 12:
             return None
         f = w / cw
         h = max(1, round(ch * f))
         cols, fils = int(total_w / (w + sx * f) + 1e-6), int(total_h / (h + sy * f) + 1e-6)
-        if cols * fils >= cuantos:
+        huecos = tapadas(cols, fils, w, h, f) if cols * fils >= cuantos else set()
+        if cols * fils - len(huecos) >= cuantos:
             break
     else:
         return None
@@ -2437,7 +2551,13 @@ def parrilla_para(si, pantalla, cuantos):
         """Return the numbers of a setting multiplied by the reduction."""
         return ", ".join(f"{round(n * f, 4):g}" for n in _numeros(si.get(k) or defecto))
     claves = {"rows": str(fils), "columns": str(cols), "cell.size": f"{w}, {h}",
-              "cell.spacing": f"{round(sx * f, 3):g}, {round(sy * f, 3):g}"}
+              "cell.spacing": f"{round(sx * f, 3):g}, {round(sy * f, 3):g}",
+              **{k: None for k in si if re.fullmatch(r"cell\.\d+-\d+\.skip", k)}, **claves_huecos(huecos)}
+    for k in [k for k in si if re.fullmatch(r"p\d+\.cursor\.startcell", k)]:  # 'row, column' where a cursor starts
+        y, x = _dos(si[k], 0, 0)
+        y, x = y * (ch + sy) / (h + sy * f), x * (cw + sx) / (w + sx * f)
+        libres = [(r, c) for r in range(fils) for c in range(cols) if (c, r) not in huecos]
+        claves[k] = "{},{}".format(*min(libres, key=lambda p: (p[0] - y) ** 2 + (p[1] - x) ** 2))
     partes = ["portrait", "cell.bg", "cell.random"]
     partes += [f"p{n}.cursor.{e}" for n in range(1, 9) for e in ("active", "done")
                if n < 3 or any(k.startswith(f"p{n}.cursor.{e}") for k in si)]
@@ -2635,6 +2755,9 @@ class Gestor:
         self._vistos = {}  # lookups since the last scan
         self.motif = self._leer_motif()
         self.chars_disco, self.stages_disco = [], []
+        activo = norm(self.ruta_motif())
+        self.packs_disco = [(r, self._leer(p)) for p in sorted((self.raiz / "data").rglob("*.def"))
+                            for r in [self.rel(p)] if p.name.lower() == "system.def" or norm(r) == activo]
         base = self.raiz / "chars"
         for p in sorted(base.iterdir(), key=lambda p: p.name.lower()) if base.is_dir() else []:
             if p.is_dir():
@@ -3007,7 +3130,7 @@ class Gestor:
         return res
 
     def usos_musica(self):
-        """Return {song: [stages that use it]}, from their .def or from select.def."""
+        """Return {song: [stages and screenpacks that use it]}, from their .def or from select.def."""
         usos = {}
         pares = [(r, d, v) for r, d in self.stages_disco for k, x in d.get("music", {}).items()
                  if re.search(r"(^|\.)(bgm|bgmusic|music)$", k) for v in x.split(",")]
@@ -3015,6 +3138,10 @@ class Gestor:
             c = self._buscar_cancion(valor, ruta.rsplit("/", 1)[0]) if valor.strip() else None
             nombre = titulo(d, Path(ruta).stem)
             if c and nombre not in usos.setdefault(c, []):
+                usos[c].append(nombre)
+        for c, nombre in self._canciones_packs():
+            nombre = tr("Screenpack {}", nombre)
+            if nombre not in usos.setdefault(c, []):
                 usos[c].append(nombre)
         return usos
 
@@ -3056,10 +3183,23 @@ class Gestor:
         return any(m.get(k, "") not in ("", "0") for k in
                    ("bgmloopstart", "bgmloopend", "bgm.loopstart", "bgm.loopend"))
 
-    def poner_musica(self, ruta_stage, cancion, quitar_bucle=False):
-        """Write a song, or nothing, in the bgmusic line of a stage's .def.
+    def poner_musica(self, rutas, cancion, quitar_bucle=False):
+        """Write a song, or nothing, in the bgmusic line of one or several stages, as a single change.
 
-        The line and the [Music] section are created if needed. 'quitar_bucle' also clears the loop points.
+        'quitar_bucle' also clears the loop points. Nothing is written if the song fails in any of them.
+        """
+        cambios = [(self.raiz / r, nuevo) for r in dict.fromkeys(rutas)
+                   for nuevo in [self._con_cancion(r, cancion, quitar_bucle)] if nuevo is not None]
+        if len(cambios) == 1:
+            p, nuevo = cambios[0]
+            self._guardar(p, nuevo, tr("Música de {}: {}", self.rel(p), cancion or tr("ninguna")))
+        elif cambios:
+            self._guardar_varios(cambios, tr("Música de {} stages: {}", len(cambios), cancion or tr("ninguna")))
+
+    def _con_cancion(self, ruta_stage, cancion, quitar_bucle):
+        """Return the .def of a stage with that song in its bgmusic line, or None if nothing changes.
+
+        The line and the [Music] section are created if needed.
         """
         if NOMBRE_MALO.search(cancion):
             raise ErrorGestor(tr("«{}» tiene una coma, un punto y coma o una almohadilla, y el juego no puede "
@@ -3103,8 +3243,7 @@ class Gestor:
         nuevo = b"".join(lineas)
         if not cancion and norm(ruta_stage) in self._con_extra(SelectDef(self.modelo.datos)):
             nuevo = pausar_propia(nuevo, True)
-        if nuevo != original:
-            self._guardar(ruta, nuevo, tr("Música de {}: {}", ruta_stage, cancion or tr('ninguna')))
+        return nuevo if nuevo != original else None
 
     def archivo_cancion(self, valor, ruta_stage=""):
         """Return the file of the music set (the first one that exists), or None."""
@@ -3142,7 +3281,8 @@ class Gestor:
         busca = re.compile(rb"(?im)^((?:;desactivado: )?[^;\r\n]*?\b(?:bgmusic|bgm|music)[ \t]*=[ \t]*)(?:" + patron
                            + rb")(?=[ \t]*(?:[,;}\r\n]|\Z)|[ \t]+-?\d)")
         cambios = []
-        for p in [self.select, *(self.raiz / r for r, _ in self.stages_disco if not self._zip_de(r))]:
+        sueltos = [r for r, _ in self.stages_disco if not self._zip_de(r)] + [r for r, _ in self.packs_disco]
+        for p in [self.select, *(self.raiz / r for r in sueltos)]:
             datos = p.read_bytes()
             nuevo = busca.sub(lambda m: m[1] + nueva.encode("utf-8", "surrogateescape"), datos)
             if nuevo != datos:
@@ -3588,9 +3728,13 @@ class Gestor:
     def _quitar_nuevos(self, lista):
         """Delete installed files and the folders left empty."""
         for x in lista:
-            p = self.raiz / x["archivo"]
-            p.unlink(missing_ok=True)
-            for c in list(p.relative_to(self.raiz).parents)[:-2]:  # folders left empty
+            (self.raiz / x["archivo"]).unlink(missing_ok=True)
+        self._quitar_vacias(lista)
+
+    def _quitar_vacias(self, lista):
+        """Delete the folders left empty by some installed files that are no longer there."""
+        for x in lista:
+            for c in list(Path(x["archivo"]).parents)[:-2]:
                 try:
                     (self.raiz / c).rmdir()
                 except OSError:
@@ -3772,6 +3916,7 @@ class Gestor:
         """Return every song as an item of borrables(), with a note of who uses it."""
         usos, res = self._usuarios_canciones(), []
         juego = {p: q for p, q, _ in self._usos_archivos()}
+        juego.update((norm(c), tr("el screenpack {}", q)) for c, q in self._canciones_packs())
         for c in self.canciones:
             suyos = usos.get(c, [])
             motivo = tr("lo usa {}", juego[norm(c)]) if norm(c) in juego else \
@@ -3905,11 +4050,31 @@ class Gestor:
         try:
             for origen, destino in pares:
                 destino.parent.mkdir(parents=True, exist_ok=True)
-                os.rename(origen, destino)
+                try:
+                    os.rename(origen, destino)
+                except OSError as e:
+                    if e.errno != errno.EXDEV:
+                        raise
+                    shutil.move(origen, destino)  # one of the folders is a link to another drive
                 hechos.append((origen, destino))
         except OSError:
             for a, b in reversed(hechos):
-                os.rename(b, a)
+                shutil.move(b, a)
+            raise
+
+    def _aplicar(self, pares, escritos):
+        """Move files given as [(from, to)] and then write [(file, contents)]: everything or nothing."""
+        self._mover(pares)
+        hechos = []
+        try:
+            for p, datos in escritos:
+                antes = p.read_bytes()
+                self._escribir(p, datos)
+                hechos.append((p, antes))
+        except OSError:
+            for p, antes in hechos:
+                self._escribir(p, antes)
+            self._mover([(b, a) for a, b in reversed(pares)])
             raise
 
     def _retirar(self, rutas, cambios, descripcion):
@@ -3939,6 +4104,8 @@ class Gestor:
     # Originals go to gestor_copias/<date>/ with an info.json that deshacer() reads. It has 'archivo' for one
     # file, 'varios' for several, 'nuevos' for installed files,
     # 'renombrado' for a renamed song and 'borrados' for deleted files.
+    # deshacer() leaves there what rehacer() needs, and a 'deshecho' file: empty if it was undone by an old version
+    # of the manager, which didn't keep it.
 
     def _con_extra(self, modelo):
         """Return the normalised paths of stages with extra music for the whole match."""
@@ -4034,8 +4201,12 @@ class Gestor:
         """Write a file through a temporary one, so it is never left half written."""
         ruta = ruta.resolve()  # its name as it is on disk, so upper and lower case are kept
         tmp = ruta.with_name(ruta.name + ".tmp")
-        tmp.write_bytes(datos)
-        os.replace(tmp, ruta)
+        try:
+            tmp.write_bytes(datos)
+            os.replace(tmp, ruta)
+        except OSError:  # another program is using the file, or the disk is full
+            tmp.unlink(missing_ok=True)
+            raise
 
     # ---- screenpacks
     # The one in use is the Motif line of save/config.ini. All of them share data/select.def, so switching keeps
@@ -4060,12 +4231,12 @@ class Gestor:
                 yield os.path.normpath(f"{base}/{sub}{valor}").replace("\\", "/")
 
     def _faltan(self, motif, leer, hay):
-        """Return the files a screenpack asks for and doesn't have: (essential, others).
+        """Return the files a screenpack asks for and doesn't have: (essential, others, songs).
 
         'leer' returns a parsed .def and 'hay' tells whether a path exists, so that it also works for a screenpack
         that is not installed yet. Paths are relative to the game folder.
         """
-        graves, otros = [], []
+        graves, otros, musica = [], [], []
 
         def mirar(d, ruta, esenciales):
             """Check the [Files] of a .def and return where each one is."""
@@ -4082,10 +4253,10 @@ class Gestor:
         if pelea:
             mirar(leer(pelea), pelea, ("sff", "fightfx.sff", "fightfx.air"))
         for k, v in leer(motif).get("music", {}).items():
-            v = v.strip('" ').replace("\\", "/")
-            if k.endswith(".bgm") and v and not any(hay(r) for r in self._sitios(v, motif, motif)):
-                otros.append(v)
-        return list(dict.fromkeys(graves)), list(dict.fromkeys(otros))
+            if k.endswith(".bgm"):
+                musica += [c for v in v.split(",") for c in [v.strip('" ').replace("\\", "/")]
+                           if c and not any(hay(r) for r in self._sitios(c, motif, motif))]
+        return tuple(list(dict.fromkeys(x)) for x in (graves, otros, musica))
 
     @staticmethod
     def _caben(d):
@@ -4098,31 +4269,113 @@ class Gestor:
     def screenpacks(self):
         """Return the installed screenpacks, the one in use first.
 
-        Each one is a dict with its path, name, author, screen size, grid, missing files, 'limite' (all its cells) and
-        'casillas' (those that can be seen).
+        Each one is a dict with its path, name, author, screen size, grid, missing files, 'limite' (all its cells),
+        'casillas' (those that can be seen) and 'pendientes' (empty cells that the game doesn't skip yet).
         """
         activo, res = norm(self.ruta_motif()), []
-        for p in sorted((self.raiz / "data").rglob("*")):
-            if p.name.lower() != "system.def" and norm(self.rel(p)) != activo:
-                continue
-            ruta, d = self.rel(p), self._leer(p)
+        for ruta, d in self.packs_disco:
             if not d.get("files", {}).get("spr"):
                 continue
-            filas, columnas, saltar = rejilla(d.get("select info", {}))
+            d, pendientes = self._con_huecos(ruta, d)
+            filas, columnas, saltar = rejilla(d["select info"])
             pantalla = tuple(int(x) for x in _dos(info(d, "localcoord"), 320, 240))
-            graves, otros = self._faltan(ruta, lambda r: self._leer(self.raiz / r),
+            graves, otros, musica = self._faltan(ruta, lambda r: self._leer(self.raiz / r),
                                          lambda r: (self.raiz / r).is_file())
-            res.append({"ruta": ruta, "nombre": info(d, "name") or p.parent.name, "autor": info(d, "author"),
+            res.append({"ruta": ruta, "nombre": info(d, "name") or ruta.split("/")[-2], "autor": info(d, "author"),
                         "pantalla": pantalla,
                         "filas": filas, "columnas": columnas, "saltar": saltar,
-                        "casillas": self._caben(d),
+                        "casillas": self._caben(d), "pendientes": len(pendientes),
                         "limite": filas * columnas - len(saltar), "graves": graves, "otros": otros,
-                        "activo": norm(ruta) == activo})
+                        "sin_musica": musica, "activo": norm(ruta) == activo})
         nombres = [x["nombre"].lower() for x in res]
         for x in res:  # variants of a screenpack often have the same name
             if nombres.count(x["nombre"].lower()) > 1:
                 x["nombre"] += f" ({x['ruta'].split('/')[-2]})"
         return sorted(res, key=lambda x: not x["activo"])
+
+    def _huecos_pack(self, ruta, si):
+        """Return the cells that a screenpack's own list leaves empty and its system.def doesn't skip yet.
+
+        'si' are the values of [Select Info]. With a grid changed by the manager there are none: its list no longer
+        matches the cells, and they were already taken into account when changing it.
+        """
+        antes = leer_ajustes(self.raiz).get("parrillas", {}).get(norm(ruta)) or {}
+        if any((si.get(k) or None) != v for k, v in antes.items()):
+            return set()
+        carpeta = self.raiz / ruta.rpartition("/")[0]
+        lista = self._leer(self.raiz / ruta).get("files", {}).get("select", "").strip('" ').replace("\\", "/")
+        for p in (carpeta / (lista or "select.def"), carpeta / "select.def"):
+            if p.is_file() and p.resolve() != self.select.resolve():
+                st = p.stat()
+                k = ("huecos", p, st.st_mtime_ns, st.st_size, *rejilla(si)[:2], bool(rejilla(si)[2]))
+                if k not in self._imagenes:
+                    try:
+                        self._imagenes[k] = huecos_de_lista(p.read_bytes(), si)
+                    except (ErrorGestor, OSError):  # a list that cannot be read says nothing
+                        self._imagenes[k] = set()
+                return self._imagenes[k]
+        return set()
+
+    def _con_huecos(self, ruta, d):
+        """Return a parsed system.def as it will be once its empty cells are skipped, and the values to add."""
+        si = d.get("select info", {})
+        nuevas = claves_huecos(self._huecos_pack(ruta, si))
+        return {**d, "select info": {**si, **nuevas}}, nuevas
+
+    def musica_pack(self, ruta):
+        """Return the music of each screen of a screenpack, as dicts in the order of PANTALLAS_MUSICA.
+
+        Each one has its key, the section it is written in, the value, the file it points to (or None) and why it
+        will not play, if that is the case.
+        """
+        d = self._leer(self.raiz / ruta)
+        idioma_juego = self._leer(self.raiz / "save" / "config.ini").get("config", {}).get("language", "")
+        propia, res = f"{idioma_juego.strip(chr(34) + ' ').lower()}.music", []
+        for k in PANTALLAS_MUSICA:
+            seccion = propia if k in d.get(propia, {}) else "music"  # as in the engine, the language wins
+            valor = d.get(seccion, {}).get(k, "").strip('" ').replace("\\", "/")
+            varias = [x.strip() for x in valor.split(",") if x.strip()]  # the game picks one at random
+            donde = [next((self.raiz / s for s in self._sitios(x, ruta, ruta) if (self.raiz / s).is_file()), None)
+                     for x in varias]
+            fallo = next((self.fallo_cancion(p) if p else tr("falta el archivo") for p in donde
+                          if not p or self.fallo_cancion(p)), "")
+            res.append({"clave": k, "seccion": seccion, "valor": valor, "archivo": next(filter(None, donde), None),
+                        "fallo": fallo})
+        return res
+
+    def poner_musica_pack(self, ruta, pantalla, cancion):
+        """Write a song, or nothing, for a screen of a screenpack.
+
+        The loop points and starting position of the previous song are cleared, since they don't fit another one.
+        """
+        if NOMBRE_MALO.search(cancion):
+            raise ErrorGestor(tr("«{}» tiene una coma, un punto y coma o una almohadilla, y el juego no puede "
+                                 "leerlo. Cambia el nombre del archivo y pulsa Actualizar.", cancion))
+        fallo = self.fallo_cancion(self.raiz / cancion) if cancion else ""
+        if fallo:
+            raise ErrorGestor(tr("«{}» no sonará: {}.", cancion, fallo))
+        actual = next(x for x in self.musica_pack(ruta) if x["clave"] == pantalla)
+        if actual["valor"] == cancion:
+            return
+        p, d = self.raiz / ruta, self._leer(self.raiz / ruta)
+        puestas = d.get(actual["seccion"], {})
+        viejas = [f"{pantalla}.{x}" for x in ("loopstart", "loopend", "startposition")]
+        claves = {pantalla: cancion, **{k: "" for k in viejas if puestas.get(k)}}
+        nombre = info(d, "name") or p.parent.name
+        self._guardar(p, poner_claves(p.read_bytes(), actual["seccion"], claves),
+                      tr("Música de {} en {}: {}", tr(PANTALLAS_MUSICA[pantalla]), nombre, cancion or tr("ninguna")))
+        self.escanear()
+
+    def _canciones_packs(self):
+        """Yield (song in the sound folder, screenpack name) for every song used by an installed screenpack."""
+        for ruta, d in self.packs_disco:
+            for seccion, valores in d.items():
+                if seccion.split(".")[-1] != "music":
+                    continue
+                for v in [x for k, v in valores.items() if k.endswith(".bgm") for x in v.split(",") if x.strip()]:
+                    c = self._buscar_cancion(v.strip('" '), ruta.rpartition("/")[0])
+                    if c:
+                        yield c, info(d, "name") or ruta.split("/")[-2]
 
     def dibujo_pack(self, ruta, pantalla="selectbg", ancho=480):
         """Draw the background of a screenpack's 'selectbg' or 'titlebg' screen as (width, height, RGB), or None."""
@@ -4151,8 +4404,8 @@ class Gestor:
         It is a dict with some of: 'igual' (how many don't fit), 'recordar' (True), 'sueltos' (True, as they were
         before grouping them), 'slots' (cells available), 'parrilla' and 'original' ((rows, columns, values)).
         """
-        d = self._leer(self.raiz / ruta)
-        si = d.get("select info", {})
+        d = self._con_huecos(ruta, self._leer(self.raiz / ruta))[0]
+        si = d["select info"]
         caben, hay, ajustes = self._caben(d), self.casillas(), leer_ajustes(self.raiz)
         res = {"igual": max(0, hay - caben)}
         sitios = {}
@@ -4188,7 +4441,8 @@ class Gestor:
         system, config = self.raiz / ruta, self.raiz / "save" / "config.ini"
         if not config.is_file():
             raise ErrorGestor(tr("Falta save/config.ini. Abre el juego una vez para que lo cree."))
-        d, datos, viejo = self._leer(system), system.read_bytes(), self.ruta_motif()
+        d, claves = self._con_huecos(ruta, self._leer(system))
+        datos, viejo = system.read_bytes(), self.ruta_motif()
         cambia = norm(viejo) != norm(ruta)
         nuevo = datos
         # The game would read a list of characters that comes with the screenpack instead of the user's
@@ -4197,10 +4451,11 @@ class Gestor:
         if not suya or (self.raiz / suya).resolve() != self.select.resolve():
             nuevo = poner_claves(nuevo, "files", {"select": "data/select.def"})
         if como in ("parrilla", "original"):
-            claves = opciones[como][2]
+            suyas = opciones[como][2]
             if como == "parrilla" and "original" not in opciones:
-                si = d.get("select info", {})
-                self._ajustar("parrillas", ruta, {k: si.get(k) for k in claves})
+                self._ajustar("parrillas", ruta, {k: d["select info"].get(k) for k in suyas})
+            claves = {**claves, **suyas}
+        if claves:  # the characters skip the cells left for the portraits
             nuevo = poner_claves(nuevo, "select info", claves)
         modelo = SelectDef(self.modelo.datos)
         guardadas = leer_ajustes(self.raiz).get("colocaciones", {})
@@ -4275,16 +4530,23 @@ class Gestor:
         copiar = {f"{destino}/{p.relative_to(f).as_posix()}": p for p in propios}
         self._traer_sueltos(archivos, c, raiz, destino, copiar)
         fuentes = {norm(k): p for k, p in copiar.items()}
-        graves, otros = self._faltan(
+        graves, otros, musica = self._faltan(
             f"{destino}/{sistema.name}",
             lambda r: leer_def((fuentes.get(norm(r)) or self.raiz / r).read_bytes()),
             lambda r: norm(r) in fuentes or (self.raiz / r).is_file())
         filas, columnas, saltar = rejilla(d.get("select info", {}))
+        propia = fuentes.get(norm(f"{destino}/select.def"))
+        if propia:
+            try:
+                saltar |= huecos_de_lista(propia.read_bytes(), d.get("select info", {}))
+            except ErrorGestor:
+                pass  # a list that cannot be read says nothing
         notas = []
         if igual:
             notas.append(tr("ya lo tienes"))
         if graves:
             notas.append(tr("incompleto, no se puede usar: falta {}", ", ".join(graves)))
+        otros += musica
         if otros:
             notas.append(tr("falta {}", ", ".join(otros[:4]) + ("…" if len(otros) > 4 else "")))
         if programas:
@@ -4362,7 +4624,11 @@ class Gestor:
     # ---- space used by the backups
 
     def copias(self):
-        """Return the backups, newest first, as dicts with folder, date, change, size and whether it is undone."""
+        """Return the backups, newest first, as dicts with folder, date, change, size and state.
+
+        'deshecha' tells if it is undone, and 'rehacible' if it can be done again: only those undone after the last
+        change that stands, as any newer change closes the way forward.
+        """
         base, res = self.raiz / COPIAS, []
         for c in sorted(base.iterdir(), reverse=True) if base.is_dir() else []:
             m = re.fullmatch(r"(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)(-\d+)?", c.name)
@@ -4374,38 +4640,50 @@ class Gestor:
                 cambio = tr("(copia sin terminar)")
             res.append({"carpeta": c.name, "fecha": f"{m[3]}/{m[2]}/{m[1]} {m[4]}:{m[5]}", "cambio": cambio,
                         "bytes": sum(p.stat().st_size for p in c.rglob("*") if p.is_file()),
-                        "deshecha": (c / "deshecho").exists()})
+                        "deshecha": (c / "deshecho").exists(), "rehacible": False})
+        ultimas = list(itertools.takewhile(lambda x: x["deshecha"], res))
+        for x in itertools.takewhile(lambda x: (base / x["carpeta"] / "deshecho").stat().st_size, reversed(ultimas)):
+            x["rehacible"] = True
         return res
 
     def borrar_copias(self, carpetas):
         """Delete backups for good and return the space freed.
 
         Changes are undone from the last one backwards, so a backup can only go together with all the older ones.
-        Those already undone are no longer needed and can go at any time.
+        Those already undone can go at any time, but the ones that can be done again only with all the newer ones.
         """
         hay, pedidas, libre = self.copias(), set(carpetas), 0
         utiles = [x["carpeta"] for x in hay if not x["deshecha"]]
         quedan = [c for c in utiles if c not in pedidas]
         if quedan != utiles[:len(quedan)]:
             raise ErrorGestor(tr("Una copia solo se puede borrar junto con todas las anteriores."))
+        rehacer = [x["carpeta"] for x in reversed(hay) if x["rehacible"]]
+        quedan = [c for c in rehacer if c not in pedidas]
+        if quedan != rehacer[:len(quedan)]:
+            raise ErrorGestor(tr("Los cambios que se pueden rehacer se borran todos a la vez."))
         for x in reversed(hay):  # oldest first: if something fails, the rest can still be undone
             if x["carpeta"] in pedidas:
                 shutil.rmtree(self.raiz / COPIAS / x["carpeta"])
                 libre += x["bytes"]
         return libre
 
-    def podar_copias(self, limite):
-        """Delete the undone and then the oldest backups until they take up at most 'limite' bytes.
+    def podar_copias(self, limite=0, cuantas=0):
+        """Delete the undone and then the oldest backups until there are few enough; return the space freed.
 
-        The last MINIMO_COPIAS changes are always kept. Returns the space freed.
+        'cuantas' is how many to keep and 'limite' the bytes they can take up; 0 means no limit. The space limit
+        always keeps the last MINIMO_COPIAS changes. What can be done again is never deleted here: as soon as there is
+        a new change it becomes one of the undone.
         """
-        hay = self.copias()
+        hay = [x for x in self.copias() if not x["rehacible"]]
         total, fuera, utiles = sum(x["bytes"] for x in hay), [], [x for x in hay if not x["deshecha"]]
-        for x in [x for x in reversed(hay) if x["deshecha"]] + utiles[:MINIMO_COPIAS - 1:-1]:
-            if total <= limite:
+        quedan = len(hay)
+        for x in [x for x in reversed(hay) if x["deshecha"]] + utiles[::-1]:
+            muchas = 0 < cuantas < quedan
+            if not muchas and not (0 < limite < total and (x["deshecha"] or quedan > MINIMO_COPIAS)):
                 break
             fuera.append(x["carpeta"])
             total -= x["bytes"]
+            quedan -= 1
         return self.borrar_copias(fuera) if fuera else 0
 
     def ultimo_cambio(self):
@@ -4416,21 +4694,23 @@ class Gestor:
                 return c, json.loads((c / "info.json").read_text(encoding="utf-8"))
         return None, None
 
-    def deshacer(self):
-        """Undo the last change and return its description.
+    def deshacer(self, copia=None):
+        """Undo the last change, whose backup folder can be given if it is known, and return its description.
 
         Raises ErrorGestor, touching nothing, if the files have changed since.
         """
-        copia, datos = self.ultimo_cambio()
+        copia = copia or self.ultimo_cambio()[0]
         if not copia:
             raise ErrorGestor(tr("No hay ningún cambio que deshacer."))
+        datos = json.loads((copia / "info.json").read_text(encoding="utf-8"))
         if "nuevos" in datos:
-            for x in datos["nuevos"]:
-                p = self.raiz / x["archivo"]
-                if p.exists() and hashlib.sha256(p.read_bytes()).hexdigest() != x["sha"]:
-                    raise ErrorGestor(tr("{} ha cambiado desde que se instaló, así que no lo borro.", x["archivo"]))
-            self._quitar_nuevos(datos["nuevos"])
-            (copia / "deshecho").touch()
+            hay = [x for x in datos["nuevos"] if (self.raiz / x["archivo"]).exists()]
+            for x in hay:
+                if hashlib.sha256((self.raiz / x["archivo"]).read_bytes()).hexdigest() != x["sha"]:
+                    raise ErrorGestor(tr("{} ha cambiado desde que se instaló, así que no lo quito.", x["archivo"]))
+            self._mover([(self.raiz / x["archivo"], copia / BORRADO / x["archivo"]) for x in hay])
+            self._quitar_vacias(hay)
+            (copia / "deshecho").write_text("1")
             return datos["cambio"]
         lista = datos["varios"] if "varios" in datos else [dict(datos, copia="original.def")]
         motif, config = datos.get("motif"), self.raiz / "save" / "config.ini"
@@ -4447,20 +4727,92 @@ class Gestor:
             if p.exists() or not origen.exists():
                 raise ErrorGestor(tr("No puedo devolver {}: ya hay otra cosa en su sitio o falta la copia.",
                                      self.rel(p)))
-        self._mover(vuelven)
         if "renombrado" in datos:
             vieja, nueva = (self.raiz / x for x in datos["renombrado"])
             if vieja.exists() or not nueva.is_file():
                 raise ErrorGestor(tr("No puedo devolver su nombre a {}: la canción ya no está donde la dejé.",
                                      datos["renombrado"][0]))
-            vieja.parent.mkdir(parents=True, exist_ok=True)
-            os.rename(nueva, vieja)
-        for x in lista:
-            self._escribir(self.raiz / x["archivo"], (copia / x["copia"]).read_bytes())
+            vuelven.append((nueva, vieja))
+        for i, x in enumerate(lista):  # for rehacer()
+            (copia / f"despues{i}").write_bytes((self.raiz / x["archivo"]).read_bytes())
+        escritos = [(self.raiz / x["archivo"], (copia / x["copia"]).read_bytes()) for x in lista]
         if motif:  # only that line: the game itself rewrites the rest of the file
-            self._escribir(config, poner_claves(config.read_bytes(), "config", {"motif": motif["antes"]}))
-        (copia / "deshecho").touch()
+            escritos.append((config, poner_claves(config.read_bytes(), "config", {"motif": motif["antes"]})))
+        self._aplicar(vuelven, escritos)
+        (copia / "deshecho").write_text("1")
         return datos["cambio"]
+
+    def rehacer(self, copia=None):
+        """Do again the last change undone, whose backup folder can be given if it is known; return its description.
+
+        Raises ErrorGestor, touching nothing, if the files are not as they were left when undoing it.
+        """
+        if not copia:
+            hay = [x["carpeta"] for x in self.copias() if x["rehacible"]]
+            if not hay:
+                raise ErrorGestor(tr("No hay ningún cambio que rehacer."))
+            copia = self.raiz / COPIAS / hay[-1]
+        datos = json.loads((copia / "info.json").read_text(encoding="utf-8"))
+        motif, config = datos.get("motif"), self.raiz / "save" / "config.ini"
+        lista = [] if "nuevos" in datos else datos["varios"] if "varios" in datos else [
+            dict(datos, copia="original.def")]
+        for x in lista:
+            ruta = self.raiz / x["archivo"]
+            if not ruta.is_file() or ruta.read_bytes() != (copia / x["copia"]).read_bytes():
+                raise ErrorGestor(tr("{} ha cambiado desde que se deshizo, así que no lo toco.", x["archivo"]))
+        if motif and self._leer(config).get("config", {}).get("motif") != motif["antes"]:
+            raise ErrorGestor(tr("El screenpack se ha cambiado después por otro lado, así que no lo toco."))
+        van = [(self.raiz / x, copia / BORRADO / x) for x in datos.get("borrados", [])]
+        van += [(p, self.raiz / x["archivo"]) for x in datos.get("nuevos", [])
+                for p in [copia / BORRADO / x["archivo"]] if p.exists()]
+        if "renombrado" in datos:
+            van.append(tuple(self.raiz / x for x in datos["renombrado"]))
+        for origen, p in van:
+            if p.exists() or not origen.exists():
+                raise ErrorGestor(tr("No puedo mover {}: ya hay otra cosa en su sitio o falta el archivo.",
+                                     origen.name))
+        escritos = [(self.raiz / x["archivo"], (copia / f"despues{i}").read_bytes()) for i, x in enumerate(lista)]
+        if motif:
+            escritos.append((config, poner_claves(config.read_bytes(), "config", {"motif": motif["despues"]})))
+        self._aplicar(van, escritos)
+        (copia / "deshecho").unlink()
+        for i in range(len(lista)):  # they are only needed while it is undone
+            (copia / f"despues{i}").unlink()
+        return datos["cambio"]
+
+    def pasos(self, carpeta):
+        """Return the backups to go through to restore one, in order, and whether they are done again.
+
+        For a change that stands, they are all the newer ones and itself, to be undone. For one that can be done again,
+        all those undone before it and itself. There are none if it can't be restored.
+        """
+        hay = self.copias()
+        x = next((x for x in hay if x["carpeta"] == carpeta), None)
+        if not x or x["deshecha"] and not x["rehacible"] or not (self.raiz / COPIAS / carpeta / "info.json").is_file():
+            return [], False
+        if x["rehacible"]:
+            return [y for y in reversed(hay) if y["rehacible"] and y["carpeta"] <= carpeta], True
+        return [y for y in hay if not y["deshecha"] and y["carpeta"] >= carpeta
+                and (self.raiz / COPIAS / y["carpeta"] / "info.json").is_file()], False
+
+    def restaurar(self, carpeta):
+        """Leave the game as it was before a change, or after it if it is undone; return how many were gone through.
+
+        If one of the steps can't be taken, those already taken are reverted and ErrorGestor says which one it is.
+        """
+        pasos, adelante = self.pasos(carpeta)
+        if not pasos:
+            raise ErrorGestor(tr("Ese cambio ya se deshizo y después hiciste otros, así que no se puede rehacer."))
+        ir, volver = (self.rehacer, self.deshacer) if adelante else (self.deshacer, self.rehacer)
+        for i, x in enumerate(pasos):
+            try:
+                ir(self.raiz / COPIAS / x["carpeta"])
+            except (ErrorGestor, OSError) as e:
+                for y in reversed(pasos[:i]):
+                    volver(self.raiz / COPIAS / y["carpeta"])
+                raise ErrorGestor(tr("No he cambiado nada, porque no se puede pasar de este cambio:\n\n{} · {}\n\n{}",
+                                     x["fecha"], x["cambio"], e)) from None
+        return len(pasos)
 
 
 # ---------------------------------------------------------------- song playback
@@ -5063,7 +5415,9 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             f.columnconfigure(1, weight=1)
             self.filas = {}
             if not pers:
-                n, _ = self._rotulo(tr("Música"), tr("La canción del stage. Se guarda al elegirla en su archivo .def."))
+                n, _ = self._rotulo(tr("Música"), tr(
+                    "La canción del stage. Se guarda al elegirla en su archivo .def. Si eliges un grupo entero, o "
+                    "varios stages, se pone en todos."))
                 fila = ttk.Frame(f)
                 fila.grid(row=n, column=1, sticky="ew", pady=px(2))
                 self.propia = tk.StringVar(fila)  # its path, as written in the .def
@@ -5259,21 +5613,30 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 except ErrorGestor as e:
                     self.error.config(text=str(e))
             if self.propia:
-                ruta, d = g.localizar(entradas[0].decl, self.base) if len(entradas) == 1 else (None, {})
-                self.ruta = ruta if ruta and not g._zip_de(ruta) else None
-                m = d.get("music", {}) if ruta else {}
-                self.propia.set(mostrar(m.get("bgmusic") or m.get("bgm") or "") or (self.SIN if self.ruta else ""))
-                valor = self.propia.get()
-                if valor not in ("", self.SIN):
-                    valor = cortar("♪ " + Path(valor).stem, px(140), letra)
-                self.b_propia.config(text=valor)
-                self.b_propia.state(["!disabled" if self.ruta else "disabled"])
-                fallo = self.ruta and g._musica_fallo(ruta, m.get("bgmusic") or m.get("bgm") or "")
-                if fallo:
-                    self.error.config(text=tr("La música del stage no sonará: {}.", fallo))
+                self._cargar_propia()
             self.cargando = False
             self.anotar()
             sonido.cambio()
+
+        def _cargar_propia(self):
+            """Show the song written in the .def of the stages on screen, or '(varios)' if it is not the same."""
+            vistos = [(ruta, d.get("music", {})) for ruta, d in
+                      (g.localizar(e.decl, self.base) for e in self.entradas) if ruta]
+            self.rutas = [ruta for ruta, _ in vistos if not g._zip_de(ruta)]  # a zipped one cannot be changed
+            valores = [m.get("bgmusic") or m.get("bgm") or "" for _, m in vistos]
+            # the same song can be written in several ways: compare the files
+            canciones = {g.archivo_cancion(mostrar(v), ruta) or v for (ruta, _), v in zip(vistos, valores)}
+            varias = len(canciones) > 1
+            self.propia.set("" if varias or not vistos else mostrar(valores[0]) or (self.SIN if self.rutas else ""))
+            valor = tr("(varios)") if varias else self.propia.get()
+            if not varias and valor not in ("", self.SIN):
+                valor = cortar("♪ " + Path(valor).stem, px(140), letra)
+            self.b_propia.config(text=valor)
+            self.b_propia.state(["!disabled" if self.rutas else "disabled"])
+            fallo = next((x for (ruta, _), v in zip(vistos, valores) if ruta in self.rutas
+                          for x in [g._musica_fallo(ruta, v)] if x), "")
+            if fallo:
+                self.error.config(text=tr("La música del stage no sonará: {}.", fallo))
 
         def _de_sus_archivos(self, decl):
             """Update the colour and quotes rows; return the character as the select screen shows it, or None."""
@@ -5290,11 +5653,11 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         SIN = tr("(sin música)")
 
         def elegir_propia(self):
-            """Pick the stage's own song and write it in its .def."""
+            """Pick a song and write it in the .def of every stage on screen."""
             actual = self.sonido_de(self.propia.get())
             nueva = elegir_cancion(self.nombre.cget("text"), actual, self.propia.get() != self.SIN)
             if nueva is not None:
-                musica_en_def(self.ruta, nueva)
+                musica_en_def(self.rutas, nueva)
 
         def elegir_musica(self, v):
             """Pick a song for a music field of select.def."""
@@ -5882,7 +6245,11 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         return v, fallo, None if fallo or not v else g.archivo_cancion(v, ruta)
 
     class Parrilla(Iconos):
-        """The grid of characters, laid out like the screenpack, or of stage cards."""
+        """The grid of characters, or of stage cards.
+
+        Characters are shown one after another ('seguida'), which is easier to work with, or laid out exactly like the
+        screenpack in use, with its rows, columns and gaps.
+        """
 
         FONDO, ELEGIDO, PADRE = "#1b2430", "#ffd23f", "#8ab4f8"
 
@@ -5891,16 +6258,11 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             self.ed, self.celdas, self.arrastre, self.destino = editor, {}, None, None
             super().__init__(self.leer_icono, self.dibujar)
             self.fuera = []
-            mot, self.sec = g.motif, editor.seccion
+            self.sec = editor.seccion
             self.pers = self.sec == "characters"
-            if self.pers:
-                self.w = self.h = max(px(28), min(px(64), px(765) // mot["columnas"]))
-            else:  # wide image with the name below
-                self.w, _, self.h = CARTA
-            self.alto_im = self.h if self.pers else CARTA[1]
-            self.cols = mot["columnas"] if self.pers else 4
-            self.pw, self.ph = self.w + px(1 if self.pers else 10), self.h + px(1 if self.pers else 10)
+            self.cols, self.seguida = 4, not self.pers
             self.margen = px(24 if self.pers else 10)
+            self.poner_tamano(*((px(51),) * 3 if self.pers else CARTA))  # stages: wide image with the name below
             f = self.marco = ttk.Frame(padre)
             self.info = ttk.Label(f, style="Nota.TLabel")
             self.info.pack(side="bottom", anchor="w", pady=(px(4), 0))
@@ -5915,17 +6277,41 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             cuerpo.pack(fill="both", expand=True)
             self.c = self.lienzo(cuerpo, px(120))
             b = ttk.Scrollbar(cuerpo, command=self.c.yview)
-            bx = ttk.Scrollbar(cuerpo, command=self.c.xview, orient="horizontal")
-            self.c.configure(yscrollcommand=b.set, xscrollcommand=bx.set)
+            self.bx = ttk.Scrollbar(cuerpo, command=self.c.xview, orient="horizontal")
+            self.c.configure(yscrollcommand=b.set, xscrollcommand=self.bx.set)
             b.pack(side="right", fill="y")
-            if self.pers and self.margen + self.pw * self.cols > px(825):
-                bx.pack(side="bottom", fill="x")
             self.c.pack(side="left", fill="both", expand=True)
-            self.casilla = foto(mot["fondo"], self.w, self.h) if self.pers else None
-            self.azar = foto(mot["azar"], self.h * 3 // 4, self.h * 3 // 4)
-            if not self.pers:
-                self.c.bind("<Configure>", self.ajustar)
+            self.casilla = self.azar = None
+            self.c.bind("<Configure>", self.ajustar)
             self.fantasma = tk.Label(root, bd=px(2), relief="solid", bg=self.FONDO, fg="white")
+
+        def poner_tamano(self, ancho, alto_im, alto):
+            """Set the size of a cell and of the image inside it."""
+            self.w, self.alto_im, self.h = ancho, alto_im, alto
+            hueco = px(1 if self.pers else 10)
+            self.pw, self.ph = ancho + hueco, alto + hueco
+
+        def medir(self):
+            """Adapt the grid of characters to the chosen view and to the screenpack in use, which may have changed."""
+            mot = g.motif
+            self.seguida = self.ed.vista.get() == "Parrilla"
+            lado = px(51) if self.seguida else max(px(28), min(px(64), px(765) // mot["columnas"]))
+            if lado != self.w:
+                self.poner_tamano(lado, lado, lado)
+                self.olvidar()
+                for c in (self.c_slot, self.c_fuera):
+                    c.configure(height=self.ph)
+            self.cols = self.que_caben(self.c.winfo_width()) if self.seguida else mot["columnas"]
+            if self.seguida or self.margen + self.pw * self.cols <= px(825):
+                self.bx.pack_forget()
+                self.c.xview_moveto(0)
+            else:
+                self.bx.pack(side="bottom", fill="x", before=self.c)
+            self.casilla, self.azar = foto(mot["fondo"], lado, lado), foto(mot["azar"], lado * 3 // 4, lado * 3 // 4)
+
+        def que_caben(self, ancho):
+            """Return how many columns fit in a width; before the window is shown there is none to measure."""
+            return max(1, ((ancho if ancho > px(100) else px(825)) - self.margen) // self.pw)
 
         def lienzo(self, padre, alto):
             """Create a canvas that handles the mouse for the grid."""
@@ -5943,9 +6329,9 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                     "Ctrl o Mayús: varios."))
 
         def ajustar(self, ev):
-            """Use as many stage columns as fit in the window."""
-            cols = max(1, (ev.width - self.margen) // self.pw)
-            if cols != self.cols:
+            """Use as many columns as fit in the window, unless they are those of the screenpack."""
+            cols = self.que_caben(ev.width)
+            if self.seguida and cols != self.cols:
                 self.cols = cols
                 self.dibujar()
 
@@ -6019,8 +6405,10 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
 
         def dibujar(self):
             """Redraw the grid and the strips below it."""
-            if self.ed.vista.get() != "Parrilla":
+            if self.ed.vista.get() == "Lista":
                 return  # not on screen: don't draw or read images
+            if self.pers:
+                self.medir()
             mot, elegidos = g.motif, {id(n) for n in self.ed.elegidos()}
             self.celdas, self.canciones = {c: [] for c in (self.c, self.c_slot, self.c_fuera)}, {}
             for c in self.celdas:
@@ -6028,25 +6416,32 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             nodos = [n for n in g.modelo.visibles(self.sec)]
             self.dentro = [n for n in nodos if ocupa(n)]
             fuera = [n for n in nodos if not ocupa(n)]
-            quedan, i, cols = list(self.dentro), 0, self.cols
-            # Stages are an endless list: there are no empty cells
-            caben = mot["filas"] * cols if self.pers else 0
-            self.donde = {}
-            while i < caben or quedan:
-                fila, col = divmod(i, cols)
-                y = fila * self.ph + (px(24) if i >= caben and self.pers else 0)
-                if col == 0 and self.pers:
-                    self.c.create_text(self.margen // 2, y + self.h // 2, text=str(fila + 1), fill="#9fb0c3",
-                                       font=("Segoe UI", 8))
-                    if i == caben:
-                        self.c.create_text(self.margen, y - px(12), anchor="w", fill="#ff8a95", font=("Segoe UI", 9),
-                                           text=tr("No caben en la parrilla de tu screenpack y no saldrán:"))
-                if not self.pers or (col, fila) not in mot["saltar"]:
-                    nodo = quedan.pop(0) if quedan else None
-                    if nodo is not None:
-                        self.donde[id(nodo)] = (fila + 1, col + 1) if self.pers else (i + 1,)
-                    self.celda(self.c, self.margen + col * self.pw, y, nodo, elegidos)
-                i += 1
+            cols, hay = self.cols, len(self.dentro)
+            # (row, column) of each cell in the game; stages are an endless list, without empty cells
+            sitios = [(f + 1, c + 1) for f in range(mot["filas"]) for c in range(mot["columnas"])
+                      if (c, f) not in mot["saltar"]] if self.pers else []
+            # one after another, a couple of rows with room are enough: there may be hundreds of empty cells
+            caben = min(len(sitios), (hay // cols + 2) * cols) if self.seguida else len(sitios)
+            self.donde = {id(n): p for n, p in zip(self.dentro, sitios or ((i,) for i in range(1, hay + 1)))}
+            abajo = -(-caben // cols) if self.seguida else mot["filas"]  # row where those that don't fit start
+            for i in range(max(caben, hay)):
+                sobra = self.pers and i >= caben
+                if sobra:
+                    fila, col = divmod(i - caben, cols)
+                    fila += abajo
+                elif self.seguida:
+                    fila, col = divmod(i, cols)
+                else:
+                    fila, col = sitios[i][0] - 1, sitios[i][1] - 1
+                y = fila * self.ph + (px(24) if sobra else 0)
+                if self.pers and self.seguida and col == 0 and not sobra:
+                    self.rotulo(y, i + 1)
+                if sobra and i == caben:
+                    self.c.create_text(self.margen, y - px(12), anchor="w", fill="#ff8a95", font=("Segoe UI", 9),
+                                       text=tr("No caben en la parrilla de tu screenpack y no saldrán:"))
+                self.celda(self.c, self.margen + col * self.pw, y, self.dentro[i] if i < hay else None, elegidos)
+            for fila in range(0 if self.seguida else mot["filas"]):
+                self.rotulo(fila * self.ph, fila + 1)
             slot = self.slot_elegido()
             if not self.pers and bool(slot) != bool(self.c_slot.winfo_manager()):  # leaves more room for the images
                 if slot:
@@ -6072,6 +6467,11 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             for c in self.celdas:
                 caja = c.bbox("all") or (0, 0, 1, 1)
                 c.configure(scrollregion=(0, 0, caja[2], caja[3]))
+
+        def rotulo(self, y, numero):
+            """Write the number of a row, or of its first cell, on the left margin."""
+            self.c.create_text(self.margen // 2, y + self.h // 2, text=str(numero), fill="#9fb0c3",
+                               font=("Segoe UI", 8))
 
         def ver(self, nodo):
             """Scroll the grid to the cell of a node."""
@@ -6114,7 +6514,8 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 return
             s = self.nombre(n)
             if id(n) in self.donde:
-                s = (tr("Fila {}, columna {}: ") if self.pers else tr("Casilla {}: ")).format(*self.donde[id(n)]) + s
+                s = (tr("En el juego, fila {}, columna {}: ") if self.pers else tr("Casilla {}: ")).format(
+                    *self.donde[id(n)]) + s
             if isinstance(n, Entrada) and not n.especial:
                 mal = g.problema(n, self.sec)
                 s += f", order {mostrar(n.leer('order') or '1')}" + (tr(". Ojo: {}", mal) if mal else "")
@@ -6326,7 +6727,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 self.minis = Iconos(lambda d: cubrir(vista_stage(d), *MINI), lambda: self.repasar())
             m, self.t = tabla(izq, cols, arbol=(tr("En el juego"), 250 if seccion == "characters" else 330),
                               selectmode="extended", style="Fotos.Treeview" if self.minis else "Treeview")
-            vistas = ("Parrilla", "Lista")
+            vistas = ("Parrilla", "Como el screenpack", "Lista") if seccion == "characters" else ("Parrilla", "Lista")
             vista = leer_ajustes(g.raiz).get("vista_" + seccion)
             self.vista = tk.StringVar(value=vista if vista in vistas else vistas[0])
             self.parrilla = Parrilla(izq, self)
@@ -6350,7 +6751,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
 
         def cambiar_vista(self, lista, recordar=False):
             """Switch between grid and list; both share the selection of the list."""
-            en_parrilla = self.vista.get() == "Parrilla"
+            en_parrilla = self.vista.get() != "Lista"
             (lista if en_parrilla else self.parrilla.marco).pack_forget()
             (self.parrilla.marco if en_parrilla else lista).pack(fill="both", expand=True)
             if recordar:
@@ -7094,8 +7495,8 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         c = datos["canciones"][int(s[0])] if s and s[0].isdigit() else None  # groups don't count
         return None if c in g.canciones_malas else c
 
-    def musica_en_def(ruta, cancion):
-        """Write a song in the bgmusic line of a stage's .def.
+    def musica_en_def(rutas, cancion):
+        """Write a song in the bgmusic line of the .def of one or several stages.
 
         It offers to fix the song's name and to clear old loop points.
         """
@@ -7103,14 +7504,18 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         if cancion is None:
             stgs.form.cargar(stgs.form.entradas, stgs.form.nombre.cget("text"), stgs.form.nota.cget("text"))
             return
-        quitar = bool(cancion) and g.bucle(ruta) and messagebox.askyesno(
-            tr("Puntos de bucle"), tr("Este stage tiene puntos de bucle ajustados a su canción anterior.\n\n"
-               "¿Borrarlos para que la nueva suene entera? (recomendado)"))
-        bien = intentar(lambda: g.poner_musica(ruta, cancion, quitar))
+        con_bucle = sum(map(g.bucle, rutas)) if cancion else 0
+        quitar = con_bucle > 0 and messagebox.askyesno(tr("Puntos de bucle"), tr(
+            "Este stage tiene puntos de bucle ajustados a su canción anterior.\n\n"
+            "¿Borrarlos para que la nueva suene entera? (recomendado)") if len(rutas) == 1 else tr(
+            "Stages con puntos de bucle ajustados a su canción anterior: {}.\n\n"
+            "¿Borrarlos para que la nueva suene entera? (recomendado)", con_bucle))
+        bien = intentar(lambda: g.poner_musica(rutas, cancion, quitar))
         g.escanear()
         stgs.pintar()
         pintar_musica()
-        actualizar_pie(tr("Guardado en {}: {}", ruta, cancion or tr('sin música')) if bien else None)
+        donde = rutas[0] if len(rutas) == 1 else tr("{} stages", len(rutas))
+        actualizar_pie(tr("Guardado en {}: {}", donde, cancion or tr("sin música")) if bien else None)
 
     def poner(cancion):
         """Give a song, or none, to the selected stage.
@@ -7119,7 +7524,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         """
         st = stage_sel()
         puesto = datos["stages"].index(st)
-        musica_en_def(st["ruta"], cancion)
+        musica_en_def([st["ruta"]], cancion)
         if stage_sel() is None and datos["stages"]:
             i = min(puesto, len(datos["stages"]) - 1)
             t_st.selection_set(str(i))
@@ -7681,11 +8086,15 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             self.b_borrar.state(["!disabled" if x and not x["activo"] else "disabled"])
             for w in self.detalle.winfo_children():
                 w.destroy()
-            for fila, (rotulo, valor) in enumerate(self.datos(x) if x else []):
+            filas = self.datos(x) if x else []
+            for fila, (rotulo, valor) in enumerate(filas):
                 ttk.Label(self.detalle, text=rotulo + ":", font=("Segoe UI", 9, "bold")).grid(
                     row=fila, column=0, sticky="nw", padx=(0, px(8)), pady=px(1))
                 ttk.Label(self.detalle, text=valor, wraplength=self.ANCHO - px(125), justify="left").grid(
                     row=fila, column=1, sticky="w", pady=px(1))
+            if x:  # the music is always the last row
+                ttk.Button(self.detalle, text=tr("Poner o cambiar música…"), command=lambda: musica_del_pack(x)).grid(
+                    row=len(filas), column=1, sticky="w", pady=px(2))
             self.dibujar()
 
         def datos(self, x):
@@ -7699,6 +8108,12 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             if tapadas:
                 res.append((tr("A la vista"), tr("{} casillas. Las otras {} quedan fuera de la pantalla y no cuentan.",
                                                  x["casillas"], tapadas)))
+            if x["saltar"]:
+                saltan = tr("Tus personajes las saltan.") if not x["pendientes"] else \
+                    tr("Ahora tus personajes las ocupan: pulsa Colocar personajes… para arreglarlo.") if x["activo"] \
+                    else tr("Al usarlo, tus personajes las saltarán.")
+                res.append((tr("Huecos"),
+                            tr("{} casillas vacías a propósito, para los retratos.", len(x["saltar"])) + " " + saltan))
             sobran = hay - x["casillas"]
             res.append((tr("Tus personajes"), tr("ocupan {} casillas: no caben {}.", hay, sobran) if sobran > 0
                         else tr("ocupan {} casillas y quedan {} libres.", hay, -sobran)))
@@ -7709,7 +8124,13 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 res.append((tr("Imprescindible"), tr("falta {}", ", ".join(x["graves"]))))
             if x["otros"]:
                 res.append((tr("Faltan"), ", ".join(x["otros"][:6]) + ("…" if len(x["otros"]) > 6 else "") + " "
-                            + tr("(textos o música; funciona sin ellos)")))
+                            + tr("(textos; funciona sin ellos)")))
+            musica = g.musica_pack(x["ruta"])
+            con, mal = [m for m in musica if m["valor"] and not m["fallo"]], [m for m in musica if m["fallo"]]
+            texto_m = tr("{} de {} pantallas tienen canción.", len(con), len(musica))
+            if mal:
+                texto_m += " " + tr("No suena en: {}.", ", ".join(tr(PANTALLAS_MUSICA[m["clave"]]) for m in mal))
+            res.append((tr("Música"), texto_m))
             return res
 
         def leer_icono(self, k):
@@ -7813,9 +8234,12 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             "igual": (tr("Dejarlos como están"),
                       tr("{} personajes se quedan sin casilla a la vista. De rivales sí salen.",
                          no_caben) if no_caben else tr("Mismo orden y mismos slots que ahora."))}
+        if x["pendientes"]:
+            textos["igual"] = (textos["igual"][0], textos["igual"][1] + " " + tr(
+                "Se saltan los huecos que el screenpack deja para los retratos."))
         orden = ["recordar", "sueltos", *(["slots", "parrilla"] if no_caben else []), "igual", "original"]
         orden = [k for k in orden if k in opciones]
-        if x["activo"] and orden == ["igual"]:
+        if x["activo"] and orden == ["igual"] and not x["pendientes"]:
             messagebox.showinfo(tr("Screenpack"), tr("Con este screenpack caben todos. Para cambiarlos de sitio usa la "
                                                      "ficha Personajes."))
             return
@@ -7851,6 +8275,78 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         d.bind("<Escape>", lambda e: d.destroy())
         d.grab_set()
         root.wait_window(d)
+
+    def musica_del_pack(x):
+        """Show the music of each screen of a screenpack, to listen to it, set it, change it or remove it."""
+        d = tk.Toplevel(root)
+        d.title(tr("Música de {}", x["nombre"]))
+        d.transient(root)
+        d.geometry(f"{px(820)}x{px(400)}+{root.winfo_rootx() + px(160)}+{root.winfo_rooty() + px(100)}")
+        ttk.Label(d, text=tr("Elige una pantalla y ponle una canción de tu carpeta sound. Se guarda al momento y se "
+                             "puede deshacer."), padding=px(8)).pack(anchor="w")
+        abajo = ttk.Frame(d, padding=px(8))
+        abajo.pack(side="bottom", fill="x")
+        m, t = tabla(d, [("p", tr("Pantalla"), 190, False), ("c", tr("Canción"), 380, True),
+                         ("e", tr("Estado"), 170, True)], selectmode="browse")
+        m.pack(fill="both", expand=True, padx=px(8))
+        filas, cambios = {}, []
+
+        def elegida():
+            """Return the selected screen, or None."""
+            s = t.selection()
+            return filas.get(s[0]) if s else None
+
+        def pintar():
+            """Read the music again, keeping the selection; the first time, go to the first one that fails."""
+            s = t.selection()
+            filas.clear()
+            filas.update((f["clave"], f) for f in g.musica_pack(x["ruta"]))
+            t.delete(*t.get_children())
+            for k, f in filas.items():
+                t.insert("", "end", iid=k, tags=("mal",) if f["fallo"] else () if f["valor"] else ("gris",),
+                         values=(tr(PANTALLAS_MUSICA[k]), f["valor"] or tr("ninguna"),
+                                 f["fallo"] or (tr("suena") if f["valor"] else "")))
+            t.selection_set(s[0] if s else next((k for k, f in filas.items() if f["fallo"]), "title.bgm"))
+            botones()
+
+        def botones(_=None):
+            """Update the buttons for the selected screen and what is playing."""
+            f = elegida()
+            b_oir.config(text=tr("■ Parar") if f and f["archivo"] and sonido.es(f["archivo"]) else tr("▶ Escuchar"))
+            b_oir.state(["!disabled" if f and f["archivo"] else "disabled"])
+            b_nada.state(["!disabled" if f and f["valor"] else "disabled"])
+
+        def poner(cancion):
+            """Save a song, or '' for none, in the selected screen."""
+            if cancion is not None and intentar(lambda: g.poner_musica_pack(x["ruta"], elegida()["clave"], cancion)):
+                cambios.append(cancion)
+            pintar()
+
+        def elegir():
+            """Pick a song for the selected screen."""
+            f = elegida()
+            if f:
+                nueva = elegir_cancion(tr(PANTALLAS_MUSICA[f["clave"]]), f["archivo"], bool(f["valor"]))
+                d.grab_set()
+                poner(nueva)
+        b_oir = ttk.Button(abajo, command=lambda: sonido.tocar(elegida()["archivo"]))
+        b_oir.pack(side="left")
+        ttk.Button(abajo, text=tr("Cerrar"), command=d.destroy).pack(side="right")
+        b_nada = ttk.Button(abajo, text=tr("Dejar sin música"), command=lambda: poner(""))
+        b_nada.pack(side="right", padx=px(6))
+        ttk.Button(abajo, text=tr("Elegir canción…"), command=elegir).pack(side="right")
+        t.bind("<<TreeviewSelect>>", botones)
+        t.bind("<Double-1>", lambda e: t.identify_row(e.y) and elegir())
+        t.bind("<Return>", lambda e: elegir())
+        d.bind("<Escape>", lambda e: d.destroy())
+        sonido.avisar.append(botones)
+        pintar()
+        d.grab_set()
+        t.focus_set()
+        root.wait_window(d)
+        sonido.avisar.remove(botones)
+        if cambios:
+            refrescar(tr("Música guardada. Reinicia el juego para oírla."))
 
     def instalar_packs():
         """Install screenpacks from .zip, .7z or .rar files."""
@@ -7919,110 +8415,181 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
     fichas.add(fs, text=tr("Screenpacks"))
     packs = Packs(fs)
 
-    # ---- backups: how much space they take and what can be deleted
-
-    LIMITES = {0: tr("Sin límite"), 100: "100 MB", 250: "250 MB", 500: "500 MB", 1000: "1 GB", 2000: "2 GB"}
+    # ---- "Backups" tab: how many are kept, and going back to any of them
 
     def podar():
-        """Apply the space limit for backups, if the user has set one."""
-        limite = entero(str(leer_ajustes(g.raiz).get("limite_copias", 0))) or 0
+        """Apply the limits for backups that the user has set."""
+        a = leer_ajustes(g.raiz)
+        cuantas, limite = (max(0, entero(str(a.get(k, 0))) or 0) for k in ("total_copias", "limite_copias"))
         try:
-            return g.podar_copias(limite * 1024 ** 2) if limite > 0 else 0
+            return g.podar_copias(limite * 1024 ** 2, cuantas) if cuantas or limite else 0
         except (ErrorGestor, OSError):  # a file in use; it will be tried again next time
             return 0
 
-    def ver_copias():
-        """Show the backups with their size, delete old ones and set the space limit."""
-        d = tk.Toplevel(root)
-        d.title(tr("Copias de seguridad"))
-        d.transient(root)
-        d.geometry(f"{px(820)}x{px(480)}+{root.winfo_rootx() + px(120)}+{root.winfo_rooty() + px(60)}")
-        cab = ttk.Label(d, padding=px(8), wraplength=px(790), justify="left")
-        cab.pack(anchor="w")
-        pie_d = ttk.Frame(d, padding=px(8))
-        pie_d.pack(side="bottom", fill="x")
-        m, t = tabla(d, [("f", tr("Fecha"), 120, False), ("c", tr("Cambio"), 430, True), ("t", tr("Ocupa"), 80, False),
-                         ("e", tr("Estado"), 110, False)], selectmode="browse")
-        m.pack(fill="both", expand=True, padx=px(8))
-        hay = []
+    class Copias:
+        """The list of backups, as a line of time with the present in it, and how many of them to keep."""
 
-        def viejas():
-            """Return the selected backup and all the older ones."""
-            s = t.selection()
-            return hay[[x["carpeta"] for x in hay].index(s[0]):] if s else []
+        AHORA = "ahora"  # id of the row that marks the present
+        TOTALES = {0: tr("Todos"), **{n: tr("Los últimos {}", n) for n in (10, 20, 50, 100, 200, 500)}}
+        LIMITES = {0: tr("Sin límite"), 100: "100 MB", 250: "250 MB", 500: "500 MB", 1000: "1 GB", 2000: "2 GB"}
 
-        def pintar():
-            """Read the backups again and refresh the dialog."""
-            hay[:] = g.copias()
-            t.delete(*t.get_children())
-            for x in hay:
-                t.insert("", "end", iid=x["carpeta"], tags=("gris",) if x["deshecha"] else (),
-                         values=(x["fecha"], x["cambio"], tamano(x["bytes"]),
-                                 tr("deshecho") if x["deshecha"] else tr("se puede deshacer")))
-            cab.config(text=tr("Cada cambio guarda aquí lo que había antes, para poder deshacerlo. Hay {} copias y "
-                               "ocupan {}. Si borras una, se borran también las anteriores, y esos cambios ya no se "
-                               "podrán deshacer. El juego no se toca.", len(hay), tamano(sum(x["bytes"] for x in hay))))
-            botones()
+        def __init__(self, padre):
+            """Build the settings, the table and the buttons."""
+            self.hay = []
+            ttk.Label(padre, wraplength=px(1120), justify="left", text=tr(
+                "Cada vez que guardas, instalas, importas o borras algo, el gestor guarda aquí lo que había antes. "
+                "Elige un cambio para dejar el juego como estaba justo antes de hacerlo.")).pack(anchor="w")
+            f = ttk.LabelFrame(padre, text=tr("Cuántas copias guardar"), padding=px(8))
+            f.pack(fill="x", pady=px(8))
+            self.combos = {}
+            for k, rotulo, opciones in (("total_copias", tr("Cambios:"), self.TOTALES),
+                                        ("limite_copias", tr("Espacio máximo:"), self.LIMITES)):
+                ttk.Label(f, text=rotulo).pack(side="left", padx=(0, px(4)))
+                c = self.combos[k] = sin_rueda(ttk.Combobox(f, values=list(opciones.values()), state="readonly",
+                                                            width=14))
+                c.pack(side="left", padx=(0, px(18)))
+                c.bind("<<ComboboxSelected>>", lambda e, k=k, o=opciones: self.poner_ajuste(k, o))
+            self.resumen = ttk.Label(f, font=("Segoe UI", 9, "bold"))
+            self.resumen.pack(side="left")
+            ttk.Label(f, style="Nota.TLabel", text=tr("Al pasarse, se borran solas las más antiguas.")).pack(
+                side="right")
+            pie_c = ttk.Frame(padre)
+            pie_c.pack(side="bottom", fill="x", pady=(px(8), 0))
+            self.b_volver = ttk.Button(pie_c, command=self.restaurar)
+            self.b_volver.pack(side="left")
+            self.b_hechas = ttk.Button(pie_c, command=lambda: self.borrar([x for x in self.hay if x["deshecha"]]))
+            self.b_hechas.pack(side="right")
+            self.b_viejas = ttk.Button(pie_c, command=lambda: self.borrar(self.viejas()))
+            self.b_viejas.pack(side="right", padx=px(6))
+            m, self.t = tabla(padre, [("f", tr("Fecha"), 130, False), ("c", tr("Cambio"), 700, True),
+                                      ("t", tr("Ocupa"), 80, False), ("e", tr("Estado"), 130, False)],
+                              selectmode="browse")
+            m.pack(fill="both", expand=True)
+            self.t.tag_configure("ahora", font=("Segoe UI", 9, "bold"), background="#dcebff")
+            self.t.bind("<<TreeviewSelect>>", self.botones)
+            self.t.bind("<Double-1>", lambda e: self.t.identify_row(e.y) and self.elegida() and self.restaurar())
 
-        def botones(_=None):
-            """Say on each button how much would be deleted."""
-            a, b = viejas(), [x for x in hay if x["deshecha"]]
-            b_viejas.config(text=tr("Borrar esta y las anteriores ({}, {})", len(a),
-                                    tamano(sum(x["bytes"] for x in a))))
-            b_viejas.state(["!disabled" if a else "disabled"])
-            b_hechas.config(text=tr("Borrar las ya deshechas ({})", len(b)))
-            b_hechas.state(["!disabled" if b else "disabled"])
+        def elegida(self):
+            """Return the selected backup, or None."""
+            s = self.t.selection()
+            return next((x for x in self.hay if s and x["carpeta"] == s[0]), None)
 
-        def borrar(cuales):
+        def viejas(self):
+            """Return the selected backup and all the older ones, or nothing if it can be done again."""
+            x = self.elegida()
+            return self.hay[self.hay.index(x):] if x and not x["rehacible"] else []
+
+        def pintar(self):
+            """Read the backups again, keeping the selection."""
+            antes, self.hay, ajustes = self.t.selection(), g.copias(), leer_ajustes(g.raiz)
+            self.t.delete(*self.t.get_children())
+            puesto = sum(x["rehacible"] for x in self.hay)
+            for i, x in enumerate([*self.hay, None]):
+                if i == puesto:
+                    self.t.insert("", "end", iid=self.AHORA, tags=("ahora",), values=(
+                        "", tr("● Así está el juego ahora"), "", ""))
+                if x:
+                    self.t.insert("", "end", iid=x["carpeta"], tags=("gris",) if x["deshecha"] else (), values=(
+                        x["fecha"], x["cambio"], tamano(x["bytes"]), tr("se puede rehacer") if x["rehacible"] else
+                        tr("deshecho") if x["deshecha"] else tr("se puede deshacer")))
+            if antes and self.t.exists(antes[0]):
+                self.t.selection_set(antes[0])
+            self.resumen.config(text=tr("Ahora hay {} y ocupan {}.", len(self.hay),
+                                        tamano(sum(x["bytes"] for x in self.hay))))
+            for (k, c), opciones in zip(self.combos.items(), (self.TOTALES, self.LIMITES)):
+                v = ajustes.get(k, 0)
+                c.current(list(opciones).index(v) if v in opciones else 0)
+            self.botones()
+
+        def botones(self, _=None):
+            """Say on each button what it would do with the selected backup."""
+            x, a, b = self.elegida(), self.viejas(), [x for x in self.hay if x["deshecha"]]
+            pasos, adelante = g.pasos(x["carpeta"]) if x else ([], False)
+            self.b_volver.config(text=tr("Rehacer hasta este cambio ({})…", len(pasos)) if adelante else
+                                 tr("Volver a antes de este cambio ({})…", len(pasos)) if pasos else
+                                 tr("Volver a antes de este cambio…"))
+            self.b_volver.state(["!disabled" if pasos else "disabled"])
+            self.b_viejas.config(text=tr("Borrar esta y las anteriores ({}, {})", len(a),
+                                         tamano(sum(y["bytes"] for y in a))) if a else
+                                 tr("Borrar esta y las anteriores"))
+            self.b_viejas.state(["!disabled" if a else "disabled"])
+            self.b_hechas.config(text=tr("Borrar las ya deshechas ({})", len(b)))
+            self.b_hechas.state(["!disabled" if b else "disabled"])
+
+        def restaurar(self):
+            """Go back to before the selected change, or forward to it, after saying what that means."""
+            x = self.elegida()
+            pasos, adelante = g.pasos(x["carpeta"]) if x else ([], False)
+            if not pasos:
+                return
+            if g.modelo.sucio():
+                messagebox.showinfo(tr("Copias de seguridad"),
+                                    tr("Hay cambios sin guardar. Guárdalos o descártalos antes."))
+                return
+            lista = "\n".join("· " + cortar(y["cambio"], px(420), letra) for y in pasos[:8])
+            if len(pasos) > 8:
+                lista += "\n" + tr("… y {} más", len(pasos) - 8)
+            pregunta = tr("¿Volver a hacer estos cambios ({})?\n\n{}", len(pasos), lista) if adelante else tr(
+                "¿Dejar el juego como estaba antes del {}?\n\nSe deshacen estos cambios ({}):\n{}\n\nNo se pierden: "
+                "puedes rehacerlos desde aquí mientras no hagas otro cambio nuevo.", x["fecha"], len(pasos), lista)
+            if not messagebox.askyesno(tr("Copias de seguridad"), pregunta):
+                return
+            sonido.parar()  # Windows won't move a file that is playing
+            root.config(cursor="watch")  # a hundred changes take a few seconds
+            root.update_idletasks()
+            bien = intentar(lambda: g.restaurar(x["carpeta"]))
+            root.config(cursor="")
+            if bien:
+                refrescar(tr("Rehechos {} cambios. Reinicia el juego para verlo.", len(pasos)) if adelante else
+                          tr("Deshechos {} cambios. Reinicia el juego para verlo.", len(pasos)))
+            self.pintar()
+            self.t.see(self.AHORA)
+
+        def borrar(self, cuales):
             """Ask twice and delete some backups for good."""
             total = tamano(sum(x["bytes"] for x in cuales))
-            util = sum(not x["deshecha"] for x in cuales)
+            util = sum(not x["deshecha"] or x["rehacible"] for x in cuales)
             if messagebox.askyesno(tr("Copias de seguridad"), tr(
-                    "¿Borrar {} copias ({})?\n\n{} de esos cambios ya no se podrán deshacer.", len(cuales), total,
-                    util), icon="warning", default="no", parent=d) and messagebox.askyesno(
+                    "¿Borrar {} copias ({})?\n\n{} de esos cambios ya no se podrán deshacer ni rehacer.", len(cuales),
+                    total, util), icon="warning", default="no") and messagebox.askyesno(
                     tr("Copias de seguridad"), tr("Última comprobación: estas copias se borran para siempre. Lo que "
                                                   "borraste del juego y esté en ellas tampoco se podrá recuperar.\n\n"
-                                                  "¿Seguro?"), icon="warning", default="no", parent=d):
+                                                  "¿Seguro?"), icon="warning", default="no"):
                 intentar(lambda: g.borrar_copias([x["carpeta"] for x in cuales]))
                 actualizar_pie()
-                pintar()
+                self.pintar()
 
-        def poner_limite(_):
-            """Save the chosen limit and apply it, asking first if it deletes something now."""
-            nuevo = list(LIMITES)[c_limite.current()]
-            c_limite.selection_clear()
-            antes = leer_ajustes(g.raiz).get("limite_copias", 0)
-            sobra = sum(x["bytes"] for x in hay) - nuevo * 1024 ** 2
-            if nuevo and sobra > 0 and not messagebox.askyesno(tr("Copias de seguridad"), tr(
-                    "Ahora ocupan {} más que ese límite. ¿Borrar las más antiguas hasta que quepan?\n\n"
-                    "Las de los últimos {} cambios no se borran nunca.", tamano(sobra), MINIMO_COPIAS),
-                    icon="warning", default="no", parent=d):
-                c_limite.current(list(LIMITES).index(antes) if antes in LIMITES else 0)
-                return
-            if intentar(lambda: guardar_ajuste("limite_copias", nuevo)):
-                podar()
-                actualizar_pie()
-                pintar()
-        b_viejas = ttk.Button(pie_d, command=lambda: borrar(viejas()))
-        b_viejas.pack(side="left")
-        b_hechas = ttk.Button(pie_d, command=lambda: borrar([x for x in hay if x["deshecha"]]))
-        b_hechas.pack(side="left", padx=px(6))
-        ttk.Button(pie_d, text=tr("Cerrar"), command=d.destroy).pack(side="right")
-        c_limite = ttk.Combobox(pie_d, values=list(LIMITES.values()), state="readonly", width=10)
-        limite = leer_ajustes(g.raiz).get("limite_copias", 0)
-        c_limite.current(list(LIMITES).index(limite) if limite in LIMITES else 0)
-        c_limite.bind("<<ComboboxSelected>>", poner_limite)
-        c_limite.pack(side="right", padx=(px(4), px(12)))
-        ttk.Label(pie_d, text=tr("Límite:")).pack(side="right")
-        t.bind("<<TreeviewSelect>>", botones)
-        pintar()
-        d.grab_set()
-        root.wait_window(d)
+        def poner_ajuste(self, k, opciones):
+            """Save one of the limits and apply it, asking first if it deletes something now."""
+            c = self.combos[k]
+            nuevo = list(opciones)[c.current()]
+            c.selection_clear()
+            if k == "total_copias":
+                sobra = sum(not x["rehacible"] for x in self.hay) - nuevo
+                pregunta = tr("Ahora hay {} más que ese total. ¿Borrar las más antiguas?\n\nEsos cambios ya no se "
+                              "podrán deshacer, y lo que borraste del juego en ellos no se podrá recuperar.", sobra)
+            else:
+                sobra = sum(x["bytes"] for x in self.hay) - nuevo * 1024 ** 2
+                pregunta = tr("Ahora ocupan {} más que ese límite. ¿Borrar las más antiguas hasta que quepan?\n\n"
+                              "Las de los últimos {} cambios no se borran por el espacio.", tamano(max(0, sobra)),
+                              MINIMO_COPIAS)
+            if not (nuevo and sobra > 0) or messagebox.askyesno(tr("Copias de seguridad"), pregunta, icon="warning",
+                                                                default="no"):
+                if intentar(lambda: guardar_ajuste(k, nuevo)):
+                    podar()
+                    actualizar_pie()
+            self.pintar()
+
+    fc = ttk.Frame(fichas, padding=px(12))
+    fichas.add(fc, text=tr("Copias de seguridad"))
+    copias_v = Copias(fc)
 
     def cambio_ficha(_):
         """Refresh the tab that has just been opened."""
         if fichas.select() == str(fs):
             packs.pintar()
+        if fichas.select() == str(fc):
+            copias_v.pintar()
         if fichas.select() == str(fm):
             pintar_musica()  # select.def can set music too
         grupos.dibujar()
@@ -8031,12 +8598,20 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
     # ---- bottom bar
     # After any change call actualizar_pie(); after changing files on disk, refrescar().
 
+    visto = [None]  # the last change when the backups were last checked
+
     def actualizar_pie(mensaje=None):
         """Update the bottom buttons and the status message."""
         sucio = g.modelo.sucio()
         b_guardar.state(["!disabled" if sucio else "disabled"])
         b_descartar.state(["!disabled" if sucio else "disabled"])
-        b_deshacer.state(["!disabled" if not sucio and g.ultimo_cambio()[0] else "disabled"])
+        ultimo = g.ultimo_cambio()[0]
+        if ultimo != visto[0]:  # there is a new backup: others may have to go
+            visto[0] = ultimo
+            podar()
+        b_deshacer.state(["!disabled" if not sucio and ultimo else "disabled"])
+        if fichas.select() == str(fc):
+            copias_v.pintar()
         actualizar_resumen()
         estado.set(mensaje or (tr("Hay cambios sin guardar en select.def.") if sucio else ""))
 
@@ -8057,7 +8632,6 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         pintar_opciones()
         packs.olvidar()
         packs.pintar()
-        podar()
         actualizar_pie(mensaje)
 
     def guardar():
@@ -8070,7 +8644,6 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             return False
         pers.pintar()
         stgs.pintar()
-        podar()
         actualizar_pie(tr("Guardado. Reinicia el juego para ver los cambios."))
         return True
 
@@ -8132,7 +8705,6 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
     b_descartar.pack(side="right", padx=px(6))
     b_deshacer = ttk.Button(pie_general, text=tr("Deshacer último cambio"), command=deshacer)
     b_deshacer.pack(side="right")
-    ttk.Button(pie_general, text=tr("Copias…"), command=ver_copias).pack(side="right", padx=px(6))
     ttk.Button(pie_general, text=tr("Actualizar"), command=lambda: refrescar(tr("Lista actualizada."))).pack(
         side="right", padx=px(6))
     root.protocol("WM_DELETE_WINDOW", cerrar)
