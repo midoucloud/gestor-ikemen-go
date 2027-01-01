@@ -19,6 +19,7 @@ each kind of change are in docs/ARCHITECTURE.md of the repository.
 import ctypes
 import errno
 import hashlib
+import http.client
 import itertools
 import json
 import mmap
@@ -32,10 +33,14 @@ import tempfile
 import threading
 import time
 import unicodedata
+import urllib.error
+import urllib.request
+import webbrowser
 import zipfile
 import zlib
 from collections import Counter
-from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 from pathlib import Path
 
 AUDIO = {".mp3", ".ogg", ".wav", ".flac", ".mid", ".midi", ".mod", ".xm", ".it", ".s3m"}
@@ -53,7 +58,17 @@ MINIMO_COPIAS = 20  # the space limit never deletes the backups of the last chan
 # Files that are never copied from a downloaded screenpack: programs and scripts
 PROGRAMAS = {".exe", ".dll", ".bat", ".com", ".scr", ".msi", ".ps1", ".vbs", ".js", ".lua", ".lnk", ".reg", ".url"}
 MARCA = ";desactivado: "
+GRUPO = ";gestor: "  # the lines of a slot of stages, for the versions of the game that don't have them
+# ---- versions of the game
+PROYECTO = "ikemen-engine/Ikemen-GO"
+VERSIONES = "gestor_versiones"  # the versions kept on disk: <name>-<date>-<commit>.zip
+CONSULTAS = "consultas.json"  # inside it: the files of each version, and which ones are official
+NOMBRE_VERSION = re.compile(r"(.+)-(\d{8})-([0-9a-f]{12})\.zip")
+# What belongs to the program and has to be of the same version: it is always replaced
+MOTOR = re.compile(r"Ikemen_GO\.exe|LICENSES\.txt|README\.md|lib/.+|external/(?!mods/).+|data/[^/]+\.(?:zss|const|cmd)"
+                   r"|data/common\.air|data/system\.base\.def", re.I)
 ESPECIALES = {"randomselect", "dummyslot", "skipslot"}
+TECLAS_SLOT = {"next": "d", "previous": "w"}  # to go through a slot in v1.0.0; later versions use these by default
 MODOS = {"arcade": [6, 1, 1], "team": [4, 1, 1], "timeattack": [6, 1, 1], "survival": [-1]}
 
 
@@ -76,6 +91,113 @@ def tr(s, *datos):
 
 
 EN = {
+    "GitHub no admite más consultas por ahora. Prueba dentro de una hora.":
+        "GitHub won't take more questions for now. Try again in an hour.",
+    "GitHub ha respondido con un error ({}).": "GitHub answered with an error ({}).",
+    "No se puede conectar con GitHub. Comprueba tu conexión a internet.":
+        "Can't connect to GitHub. Check your internet connection.",
+    "versión desconocida": "unknown version",
+    "nightly del {}": "nightly of {}",
+    "Esa versión ya no está guardada.": "That version is no longer on disk.",
+    "No hay espacio en el disco: hacen falta {} libres.": "There is no room on the disk: {} must be free.",
+    "La descarga no ha llegado bien, así que no la uso. Prueba otra vez.":
+        "The download didn't arrive intact, so it won't be used. Try again.",
+    "Se ha cortado la conexión con GitHub. Prueba otra vez.": "The connection to GitHub was lost. Try again.",
+    "Ese archivo no dice qué versión de Ikemen GO es.": "That file doesn't say which version of Ikemen GO it is.",
+    "Ese archivo no es una versión de Ikemen GO.": "That file is not a version of Ikemen GO.",
+    "Cambiar Ikemen GO de {} a {}": "Change Ikemen GO from {} to {}",
+    "El juego está abierto. Ciérralo y prueba otra vez.": "The game is open. Close it and try again.",
+    "{} ha cambiado después por otro lado, así que no lo toco.": "{} has been changed elsewhere since, so it stays.",
+    "No se puede cambiar {}: otro programa lo está usando. Cierra el juego y prueba otra vez.":
+        "Can't change {}: another program is using it. Close the game and try again.",
+    "{} de {}": "{} of {}",
+    "Pon otra versión de Ikemen GO, más nueva o más antigua. Tus personajes, stages, música y ajustes se quedan como "
+    "están, y siempre puedes volver a la que tenías.":
+        "Use another version of Ikemen GO, newer or older. Your characters, stages, music and settings stay as they "
+        "are, and you can always go back to the one you had.",
+    "Usar esta versión…": "Use this version…",
+    "Borrar la guardada…": "Delete the one on disk…",
+    "Buscar versiones en GitHub": "Look for versions on GitHub",
+    "Ver en GitHub": "See on GitHub",
+    "Versión": "Version",
+    "Tienes: {}": "You have: {}",
+    "● la que tienes": "● the one you have",
+    "guardada en tu disco ({})": "on your disk ({})",
+    "se puede descargar ({})": "can be downloaded ({})",
+    "de desarrollo": "development",
+    "de desarrollo. Sale casi a diario con lo último, y puede traer fallos. GitHub solo conserva la más reciente.":
+        "development. It comes out almost daily with the latest changes, and may have bugs. GitHub only keeps the "
+        "newest one.",
+    "candidata": "candidate",
+    "candidata a ser la siguiente estable.": "candidate to be the next stable one.",
+    "estable": "stable",
+    "estable. La más probada.": "stable. The most tested one.",
+    "es la que tienes puesta.": "it is the one you are using.",
+    "trae {} cambios que la tuya no tiene": "it has {} changes that yours doesn't",
+    "le faltan {} cambios de la tuya": "it lacks {} changes that yours has",
+    "Respecto a la tuya": "Compared to yours",
+    "Ojo": "Careful",
+    "GitHub ya no la tiene. Si borras la guardada, no podrás recuperarla.":
+        "GitHub no longer has it. If you delete the one on disk, you can't get it back.",
+    "Nuevo": "New",
+    "Arreglado": "Fixed",
+    "este juego no dice qué versión es.": "this game doesn't say which version it is.",
+    "Preguntando a GitHub qué versiones hay…": "Asking GitHub which versions there are…",
+    "Lista de versiones actualizada.": "List of versions refreshed.",
+    "Cambiar de versión": "Change version",
+    "Se va a descargar {} ({}) del GitHub oficial de Ikemen GO.\n\nTodavía no se cambia nada: antes verás qué "
+    "archivos son.\n\n¿Descargarlo?":
+        "{} ({}) will be downloaded from the official GitHub of Ikemen GO.\n\nNothing changes yet: you will see "
+        "which files first.\n\nDownload it?",
+    "Descargando {}…": "Downloading {}…",
+    "Mirando qué cambiaría en tu juego…": "Checking what would change in your game…",
+    "Cambiando de versión…": "Changing version…",
+    "Lo de esta lista no está como vino con tu versión, así que se queda como lo tienes. Marca lo que prefieras "
+    "cambiar por lo de {}.":
+        "What is listed here isn't as it came with your version, so it stays as you have it. Tick what you would "
+        "rather change to that of {}.",
+    "Todo lo demás lo tienes como vino con tu versión.": "Everything else is as it came with your version.",
+    "Archivos": "Files",
+    "Por qué es distinto": "Why it is different",
+    "Cambiar a {}": "Change to {}",
+    "Listo: ahora tienes {}. Abre el juego para probarla.": "Done: now you have {}. Open the game to try it.",
+    "Barras de vida, efectos, sonidos y letras": "Lifebars, effects, sounds and fonts",
+    "Stage {}": "Stage {}",
+    "Personaje {}": "Character {}",
+    "el resto viene de otra versión oficial": "the rest comes from another official version",
+    "no se ha podido comprobar de dónde viene": "couldn't check where it comes from",
+    "viene de otra versión oficial": "comes from another official version",
+    "lo has cambiado tú: {}": "you have changed it: {}",
+    "Programa": "Program",
+    "se cambian {} archivos: el juego, sus librerías, sus scripts y sus reglas comunes.":
+        "{} files change: the game, its libraries, its scripts and its common rules.",
+    "Contenido de serie": "Built-in content",
+    "se actualizan {} archivos que tienes como vinieron.": "{} files that you have as they came are updated.",
+    "No se toca": "Stays the same",
+    "tus personajes, stages, música, ajustes y los demás screenpacks.":
+        "your characters, stages, music, settings and the other screenpacks.",
+    "Slots": "Slots",
+    "select.def se adapta, porque {} los escribe de otra forma. Los stages agrupados saldrán sueltos en el juego; el "
+    "gestor guarda los grupos para cuando vuelvas.":
+        "select.def is adapted, because {} writes them another way. Grouped stages will show up one by one in the "
+        "game; the app keeps the groups for when you come back.",
+    "select.def se adapta a cómo los escribe {}.": "select.def is adapted to the way {} writes them.",
+    "habías cambiado {}, y tienen que ser de la misma versión que el juego. Los tuyos se guardan en la copia.":
+        "you had changed {}, and they must be of the same version as the game. Yours are kept in the backup.",
+    "no se puede saber qué archivos son los originales, así que todo lo que sea distinto se queda como está.":
+        "there is no way to know which files are the original ones, so everything that is different stays as it is.",
+    "Para volver": "To go back",
+    "se guarda copia de todo: «Deshacer último cambio», o elegir aquí la versión que tenías.":
+        "everything is backed up: “Undo last change”, or pick the version you had here.",
+    "Borrar versión guardada": "Delete version on disk",
+    "¿Borrar {} de tu disco ({})?": "Delete {} from your disk ({})?",
+    "Última comprobación: GitHub no conserva las nightly antiguas, así que no podrás volver a esta "
+    "versión.\n\n¿Seguro?":
+        "Last check: GitHub doesn't keep old nightlies, so you won't be able to go back to this version.\n\nAre you "
+        "sure?",
+    "Podrás descargarla otra vez desde aquí.\n\n¿Seguro?":
+        "You will be able to download it again from here.\n\nAre you sure?",
+    "Versión del juego": "Game version",
     "{} ha cambiado desde que se instaló, así que no lo quito.": "{} has changed since it was installed, so it stays.",
     "{} ha cambiado desde que se deshizo, así que no lo toco.": "{} has changed since it was undone, so it stays.",
     "No hay ningún cambio que rehacer.": "There is no change to redo.",
@@ -995,6 +1117,7 @@ class Slot:
         self.sangria, self.cola, self.eol = sangria, cola, eol
         self.hijos, self.cierre = [], (sangria, "", eol)
         self.original = self.firma = None
+        self.viejo = self.stages = False  # set by SelectDef before writing it
 
     def entradas(self):
         """Return the entries of the slot, without its comments."""
@@ -1017,9 +1140,15 @@ class Slot:
         """Return the lines to write: the original ones unless something has changed."""
         if self.original and self._firma() == self.firma:
             return self.original
-        marca = "" if self.activa else MARCA
+        marca = MARCA if not self.activa else GRUPO if self.viejo and self.stages else ""
+        igual = "= " if self.viejo and not self.stages else ""
+        if igual:  # without these keys only the first character could be chosen
+            for e in self.entradas():
+                for k, tecla in TECLAS_SLOT.items():
+                    if not e.leer(k):
+                        e.poner(k, tecla)
         sangria, cola, eol = self.cierre
-        return ([(f"{self.sangria}{marca}slot {{{self.cola}", self.eol)] + self._firma()
+        return ([(f"{self.sangria}{marca}slot {igual}{{{self.cola}", self.eol)] + self._firma()
                 + [(f"{sangria}{marca}}}{cola}", eol)])
 
 
@@ -1047,8 +1176,10 @@ class Opcion:
 def partir(linea):
     """Split a line into (indentation, enabled, body, tail).
 
-    The tail holds the trailing spaces and comment.
+    The tail holds the trailing spaces and comment. The lines of a slot hidden with GRUPO are read as such.
     """
+    oculta = re.match(rf"(\s*){GRUPO.strip()}\s*((?:slot\s*\{{|\}}).*)$", linea, re.I | re.S)
+    linea = oculta[1] + oculta[2] if oculta else linea
     m = re.match(r"(\s*);\s*desactivado:\s?(.*)$", linea, re.I | re.S)
     sangria, resto = m.groups() if m else re.match(r"(\s*)(.*)$", linea, re.S).groups()
     cuerpo = resto.split(";", 1)[0].rstrip()
@@ -1063,7 +1194,7 @@ def leer_nodos(lineas):
     nodos, slot, crudas = [], None, []
     for linea, eol in lineas:
         sangria, activa, cuerpo, cola = partir(linea)
-        m = None if slot else re.match(r"slot\s*\{\s*(.*)$", cuerpo, re.I | re.S)
+        m = None if slot else re.match(r"slot\s*(?:=\s*)?\{\s*(.*)$", cuerpo, re.I | re.S)
         if m:
             cuerpo = m.group(1)
             slot, crudas = Slot(sangria, "" if cuerpo else cola, eol), [(linea, eol)]
@@ -1101,9 +1232,12 @@ def leer_nodos(lineas):
 class SelectDef:
     """Editable model of select.def that keeps untouched lines byte for byte."""
 
-    def __init__(self, datos):
-        """Split the file into sections and parse the ones the manager can edit."""
-        self.datos = datos
+    def __init__(self, datos, viejo=False):
+        """Split the file into sections and parse the ones the manager can edit.
+
+        'viejo' tells that the game is v1.0.0, which writes 'slot = {' and has no slots of stages.
+        """
+        self.datos, self.viejo = datos, viejo
         self.eol = "\r\n" if b"\r\n" in datos else "\n"
         self.bloques = []  # [section name or None, nodes]
         nombre, lineas = None, []
@@ -1136,10 +1270,24 @@ class SelectDef:
 
     def bytes(self):
         """Return the whole file as it would be written to disk."""
+        for nombre, nodos in self.bloques:
+            for n in nodos:
+                if isinstance(n, Slot):
+                    n.viejo, n.stages = self.viejo, nombre.split(".")[-1] == "extrastages"
         lineas = [l for _, nodos in self.bloques for n in nodos for l in n.lineas()]
         res = "".join(t + (eol or (self.eol if i < len(lineas) - 1 else ""))
                       for i, (t, eol) in enumerate(lineas))
         return res.encode("utf-8", "surrogateescape")
+
+    def convertir(self, viejo):
+        """Write the slots again the way another version of the game reads them."""
+        self.viejo = viejo
+        for n in [n for _, nodos in self.bloques for n in nodos if isinstance(n, Slot)]:
+            n.original = None
+            for e in n.entradas():
+                for k, tecla in TECLAS_SLOT.items():
+                    if e.leer(k) == tecla:
+                        e.poner(k, "")
 
     def sucio(self):
         """Tell whether there are unsaved changes."""
@@ -2422,6 +2570,111 @@ def iguales(a, b):
     return a.stat().st_size == b.stat().st_size and a.read_bytes() == b.read_bytes()
 
 
+# ---------------------------------------------------------------- versions of the game
+# The releases, and which files are the original ones, are asked to GitHub. Nothing about the user is sent.
+
+def version_de(datos):
+    """Return (commit, date as YYYYMMDD) of an Ikemen_GO.exe, or (None, None) if it doesn't say."""
+    commit = re.search(rb"vcs\.revision=([0-9a-f]{40})", datos)
+    fecha = re.search(rb"vcs\.time=(\d{4})-(\d\d)-(\d\d)", datos)
+    return (commit[1].decode(), b"".join(fecha.groups()).decode()) if commit and fecha else (None, None)
+
+
+def slots_viejos(lua):
+    """Tell from main.lua whether that version of the game writes the slots as v1.0.0."""
+    return b"slot%s*=%s*{" in lua
+
+
+def nombre_git(datos):
+    """Return the name git gives to the contents of a file."""
+    return hashlib.sha1(b"blob %d\0" % len(datos) + datos).hexdigest()
+
+
+def huellas(datos):
+    """Return the names a file can have in git: as it is, and with the line endings it uses inside."""
+    return {nombre_git(datos), nombre_git(datos.replace(b"\r\n", b"\n"))}
+
+
+def nombre_version(x):
+    """Return the name of a version to show it: nightlies need their date, as they are all called the same."""
+    if not x["commit"]:
+        return tr("versión desconocida")
+    fecha = "{2}/{1}/{0}".format(x["fecha"][:4], x["fecha"][4:6], x["fecha"][6:])
+    return tr("nightly del {}", fecha) if x["nombre"] == "nightly" else x["nombre"]
+
+
+def bloque(ruta, rutas):
+    """Return the part of the game a file belongs to; its files only work together, so they are changed all or none.
+
+    'rutas' are the files of that version, needed to recognise the folders of screenpacks.
+    """
+    p = ruta.split("/")
+    if len(p) > 2 and (p[0] == "chars" or p[0] == "data" and f"data/{p[1]}/system.def" in rutas):
+        return "/".join(p[:2])
+    if p[0] == "stages" and len(p) > 1:
+        return "stages/" + p[1].split(".")[0]
+    return "data" if p[0] == "font" else p[0]
+
+
+class NoEsta(ErrorGestor):
+    """What was asked for is not on GitHub."""
+
+
+def pedir(url, metodo="GET"):
+    """Ask for an address of GitHub and return the response, or raise ErrorGestor saying why it can't be."""
+    try:
+        return urllib.request.urlopen(urllib.request.Request(
+            url, method=metodo, headers={"User-Agent": "gestor-ikemen-go"}), timeout=20)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            raise NoEsta(tr("GitHub ha respondido con un error ({}).", e.code)) from None
+        raise ErrorGestor(tr("GitHub no admite más consultas por ahora. Prueba dentro de una hora.")
+                          if e.code in (403, 429) else tr("GitHub ha respondido con un error ({}).", e.code)) from None
+    except (OSError, http.client.HTTPException):
+        raise ErrorGestor(tr("No se puede conectar con GitHub. Comprueba tu conexión a internet.")) from None
+
+
+def consultar(ruta):
+    """Return the answer of GitHub's API about a repository, already parsed."""
+    try:
+        with pedir("https://api.github.com/repos/" + ruta) as f:
+            return json.loads(f.read())
+    except (OSError, ValueError, http.client.HTTPException):
+        raise ErrorGestor(tr("No se puede conectar con GitHub. Comprueba tu conexión a internet.")) from None
+
+
+def versiones_publicadas():
+    """Return the versions on GitHub that the manager can install, newest first.
+
+    Each one is a dict with name, commit, date, address, size and SHA-256 of its file, and its web page. Those before
+    v1.0.0 are left out: their settings and their screenpacks are of another kind.
+    """
+    commits = {x["name"]: x["commit"]["sha"] for x in consultar(f"{PROYECTO}/tags?per_page=100")}
+    res = []
+    for x in consultar(f"{PROYECTO}/releases?per_page=50"):
+        nombre, m = x["tag_name"], re.match(r"v(\d+)\.", x["tag_name"])
+        zips = [a for a in x["assets"] if a["name"].endswith("windows.zip")
+                and (a.get("digest") or "").startswith("sha256:")]
+        if zips and nombre in commits and (nombre == "nightly" or m and int(m[1]) >= 1):
+            a = zips[0]
+            res.append({"nombre": nombre, "commit": commits[nombre], "fecha": x["published_at"][:10].replace("-", ""),
+                        "url": a["browser_download_url"], "archivo": a["name"], "bytes": a["size"],
+                        "sha256": a["digest"][7:], "web": x["html_url"]})
+    return sorted(res, key=lambda x: x["fecha"], reverse=True)
+
+
+def novedades(de, a):
+    """Return (changes it adds, changes it lacks, [what's new], [what's fixed]) of a commit compared to another."""
+    d = consultar(f"{PROYECTO}/compare/{de}...{a}?per_page=100")
+    listas = {"feat": [], "fix": []}
+    for x in d["commits"] + [y for n in range(2, min(5, -(-d["ahead_by"] // 100)) + 1)
+                             for y in consultar(f"{PROYECTO}/compare/{de}...{a}?per_page=100&page={n}")["commits"]]:
+        m = re.match(r"(feat|fix)(?:\((.*?)\))?!?:\s*(.+)", x["commit"]["message"])
+        if m and (m[2] or "").lower() not in ("web", "android", "ios", "macos", "linux"):
+            listas[m[1]].insert(0, m[3])
+    return d["ahead_by"], d["behind_by"], listas["feat"], listas["fix"]
+
+
 # ---------------------------------------------------------------- disk
 # Gestor is the only class that reads and writes the game folder, and it knows nothing about the window. Every
 # write goes through _guardar(), _guardar_varios() or instalar(), which keep what deshacer() needs.
@@ -2682,12 +2935,20 @@ class Gestor:
             raise ErrorGestor(tr("No encuentro {}\n\nEl gestor tiene que estar en la carpeta de Ikemen GO.",
                                  self.select))
         self._cache, self._imagenes = {}, {}
+        self._version, self._oficiales = None, {}  # the second one holds what CONSULTAS does
+        try:
+            antes = json.loads((self.raiz / VERSIONES / CONSULTAS).read_text(encoding="utf-8"))
+            self._oficiales = {k: v if isinstance(v, bool) else {n: set(h) for n, h in v.items()}
+                               for k, v in antes.items()}
+        except (OSError, ValueError, AttributeError, TypeError):
+            pass  # not there yet, or damaged: it will be asked again
         self.recargar()
         self.escanear()
 
     def recargar(self):
         """Read select.def from disk again, dropping unsaved changes."""
-        self.modelo = SelectDef(self.select.read_bytes())
+        lua = self.raiz / "external" / "script" / "main.lua"
+        self.modelo = SelectDef(self.select.read_bytes(), lua.is_file() and slots_viejos(lua.read_bytes()))
 
     def rel(self, ruta):
         """Return a path relative to the game folder, with forward slashes."""
@@ -3973,7 +4234,7 @@ class Gestor:
                 raise ErrorGestor(tr("«{}» ya no se puede borrar: {}.", mostrar(k),
                                      x["nota"] if x else tr("ha cambiado")))
             elegidos.append(x)
-        modelo, cambios = SelectDef(self.modelo.datos), []
+        modelo, cambios = SelectDef(self.modelo.datos, self.modelo.viejo), []
         if seccion == "songs":
             cambios = self._sin_canciones(modelo, {**dict.fromkeys(claves), **(sustitutas or {})})
         else:
@@ -4100,12 +4361,313 @@ class Gestor:
             self._mover([(b, a) for a, b in pares])
             raise
 
+    # ---- versions of the game
+    # What belongs to the program (MOTOR) is always replaced. The rest of what the game brings is changed only if the
+    # user has left it as it came; otherwise it stays, and its whole part of the game with it. The versions that are
+    # left go to gestor_versiones/, because GitHub only keeps the last nightly.
+
+    def version(self):
+        """Return the installed version as a dict with name, commit and date (None if it can't be known)."""
+        exe = self.raiz / "Ikemen_GO.exe"
+        if not exe.is_file():
+            return {"nombre": None, "commit": None, "fecha": None}
+        clave_v = (exe.stat().st_mtime_ns, exe.stat().st_size)
+        if not self._version or self._version[0] != clave_v:
+            self._version = (clave_v, version_de(exe.read_bytes()))
+        commit, fecha = self._version[1]
+        nombre = leer_ajustes(self.raiz).get("versiones", {}).get(commit)
+        if not nombre:
+            suya = [x["nombre"] for x in self.versiones_guardadas() if (commit or "").startswith(x["commit"])]
+            nombre = suya[0] if suya else "nightly" if commit else None
+        return {"nombre": nombre, "commit": commit, "fecha": fecha}
+
+    def buscar_versiones(self):
+        """Return versiones_publicadas(), remembering which commit each stable version is."""
+        hay = versiones_publicadas()
+        fijas = {x["commit"]: x["nombre"] for x in hay if x["nombre"] != "nightly"}
+        if fijas.items() - leer_ajustes(self.raiz).get("versiones", {}).items():
+            for commit, nombre in fijas.items():
+                ajustes = leer_ajustes(self.raiz)
+                ajustes["versiones"] = {**ajustes.get("versiones", {}), commit: nombre}
+                self._escribir(self.raiz / AJUSTES, json.dumps(ajustes).encode())
+        return hay
+
+    def versiones_guardadas(self):
+        """Return the versions kept on disk, newest first."""
+        base, res = self.raiz / VERSIONES, []
+        for p in base.iterdir() if base.is_dir() else []:
+            m = NOMBRE_VERSION.fullmatch(p.name)
+            if m and p.is_file():
+                res.append({"nombre": m[1], "fecha": m[2], "commit": m[3], "ruta": p, "bytes": p.stat().st_size})
+        return sorted(res, key=lambda x: x["fecha"], reverse=True)
+
+    def borrar_version(self, ruta):
+        """Delete one of the versions kept on disk for good."""
+        if ruta not in [x["ruta"] for x in self.versiones_guardadas()]:
+            raise ErrorGestor(tr("Esa versión ya no está guardada."))
+        ruta.unlink()
+
+    def descargar_version(self, x, avisar=lambda hecho, total: None):
+        """Download one of versiones_publicadas(), check it is intact and keep it; return its path."""
+        base = self.raiz / VERSIONES
+        base.mkdir(exist_ok=True)
+        if shutil.disk_usage(base).free < 5 * x["bytes"]:
+            raise ErrorGestor(tr("No hay espacio en el disco: hacen falta {} libres.", tamano(5 * x["bytes"])))
+        parte, suma, hecho = base / "descarga.part", hashlib.sha256(), 0
+        try:
+            with pedir(x["url"]) as f, parte.open("wb") as s:
+                while trozo := f.read(1 << 18):
+                    s.write(trozo)
+                    suma.update(trozo)
+                    hecho += len(trozo)
+                    avisar(hecho, x["bytes"])
+            if suma.hexdigest() != x["sha256"]:
+                raise ErrorGestor(tr("La descarga no ha llegado bien, así que no la uso. Prueba otra vez."))
+            return self._guardar_zip(parte, x["nombre"])
+        except (http.client.HTTPException, TimeoutError, ConnectionError):
+            raise ErrorGestor(tr("Se ha cortado la conexión con GitHub. Prueba otra vez.")) from None
+        finally:
+            parte.unlink(missing_ok=True)
+
+    def _guardar_zip(self, parte, nombre):
+        """Give a finished .zip its name in gestor_versiones/, taken from the program inside, and return it."""
+        with zipfile.ZipFile(parte) as z:
+            commit, fecha = version_de(z.read("Ikemen_GO.exe"))
+        if not commit:
+            raise ErrorGestor(tr("Ese archivo no dice qué versión de Ikemen GO es."))
+        ruta = parte.with_name(f"{nombre}-{fecha}-{commit[:12]}.zip")
+        os.replace(parte, ruta)
+        return ruta
+
+    def _originales(self):
+        """Return {file: git names} with the files the installed version came with, or None if it can't be known.
+
+        They are read from that version if it is kept on disk, or else from the lists of files on GitHub.
+        """
+        commit = self.version()["commit"]
+        if not commit or commit in self._oficiales:
+            return self._oficiales.get(commit)
+        ruta = next((x["ruta"] for x in self.versiones_guardadas() if commit.startswith(x["commit"])), None)
+        res = {}
+        if ruta:
+            with zipfile.ZipFile(ruta) as z:
+                if "originales.json" in z.namelist():
+                    res = {k: set(v) for k, v in json.loads(z.read("originales.json")).items()}
+                else:
+                    res = {i.filename: huellas(z.read(i)) for i in z.infolist() if not i.is_dir()}
+        else:
+            try:
+                # The screenpack has its own repository: what it had when the program was built, and just after
+                fecha = consultar(f"{PROYECTO}/commits/{commit}")["commit"]["committer"]["date"]
+                hasta = datetime.fromisoformat(fecha.replace("Z", "+00:00")) + timedelta(hours=1)
+                arboles = [(f"{PROYECTO}-Screenpack", x["sha"]) for x in consultar(
+                    f"{PROYECTO}-Screenpack/commits?per_page=3&until={hasta:%Y-%m-%dT%H:%M:%SZ}")]
+                for repo, c in [(PROYECTO, commit), *arboles]:
+                    for x in consultar(f"{repo}/git/trees/{c}?recursive=1")["tree"]:
+                        if x["type"] == "blob":
+                            res.setdefault(x["path"], set()).add(x["sha"])
+            except (ErrorGestor, KeyError):
+                return None
+        self._oficiales[commit] = res
+        return res
+
+    def _es_oficial(self, datos):
+        """Tell whether a file is from some version of the game, asking GitHub; None if there is no answer."""
+        lf = datos.replace(b"\r\n", b"\n")
+        for h in [nombre_git(datos)] if b"\0" in datos[:8000] else dict.fromkeys(map(nombre_git, (lf, datos))):
+            if h not in self._oficiales:
+                try:
+                    pedir(f"https://api.github.com/repos/{PROYECTO}/git/blobs/{h}", "HEAD").close()
+                    self._oficiales[h] = True
+                except NoEsta:
+                    self._oficiales[h] = False
+                except ErrorGestor:
+                    return None
+            if self._oficiales[h]:
+                return True
+        return False
+
+    def _recordar_consultas(self):
+        """Keep on disk what GitHub has answered, as it only takes 60 questions an hour."""
+        base = self.raiz / VERSIONES
+        base.mkdir(exist_ok=True)
+        self._escribir(base / CONSULTAS, json.dumps(
+            {k: v if isinstance(v, bool) else {n: sorted(h) for n, h in v.items()}
+             for k, v in self._oficiales.items()}).encode())
+
+    def plan_version(self, ruta):
+        """Return what would change with one of the versions kept on disk, without touching anything.
+
+        The result has 'poner' and 'quitar' (files to replace, add or take away), 'motor' (files of the program the
+        user had changed, replaced anyway), 'bloques' (the parts of the game that would stay as they are because
+        they are not the original ones: {part: {"rutas": what would change, "tuyos": changed by the user, "viejos":
+        from another version, "dudosos": GitHub didn't say}}), 'slots' (whether select.def has to be adapted) and
+        'conocidos' (False if it can't be known which files are the original ones).
+        """
+        orig = self._originales()
+        res = {"ruta": ruta, "poner": [], "quitar": [], "motor": [], "bloques": {}, "conocidos": orig is not None}
+        orig, distintos, suyos = orig or {}, {}, {}
+        with zipfile.ZipFile(ruta) as z:
+            nuevos = {i.filename: i for i in z.infolist() if not i.is_dir() and i.filename != "originales.json"}
+            if any(n.startswith("/") or ":" in n or ".." in n.split("/") or "\\" in n for n in nuevos):
+                raise ErrorGestor(tr("Ese archivo no es una versión de Ikemen GO."))
+            for n, i in nuevos.items():
+                p, motor = self.raiz / n, MOTOR.fullmatch(n)
+                if p.resolve() == self.select.resolve() or n.startswith("save/"):
+                    continue  # always the user's
+                if not p.is_file():
+                    # What the user has deleted doesn't come back, unless the program needs it
+                    if motor or n not in orig and (res["conocidos"] or not n.startswith(("chars/", "stages/"))):
+                        res["poner"].append(n)
+                    continue
+                datos = p.read_bytes()
+                if len(datos) == i.file_size and zlib.crc32(datos) == i.CRC or huellas(datos) & huellas(z.read(i)):
+                    continue
+                propio = not huellas(datos) & orig.get(n, set())
+                if motor:
+                    res["poner"].append(n)
+                    if propio and n in orig:
+                        res["motor"].append(n)
+                else:
+                    distintos.setdefault(bloque(n, nuevos), []).append(n)
+                    if propio:
+                        suyos.setdefault(bloque(n, nuevos), {})[n] = datos
+            viejo = slots_viejos(z.read("external/script/main.lua"))
+        # Some part may have files of the user only among those that don't change in the new version
+        with ThreadPoolExecutor(8) as hilos:
+            oficial = dict(zip([n for x in suyos.values() for n in x],
+                               hilos.map(self._es_oficial, [d for x in suyos.values() for d in x.values()])))
+        self._recordar_consultas()
+        for k, rutas in distintos.items():
+            if k in suyos:
+                res["bloques"][k] = {"rutas": rutas}
+                for clase, v in (("tuyos", False), ("viejos", True), ("dudosos", None)):
+                    res["bloques"][k][clase] = [n for n in suyos[k] if oficial[n] is v]
+            else:
+                res["poner"] += rutas
+        for n in {*orig, *(self.rel(p) for p in (self.raiz / "lib").glob("*") if p.is_file())} - nuevos.keys():
+            p = self.raiz / n
+            if MOTOR.fullmatch(n) and p.is_file() and (n.startswith("lib/") or huellas(p.read_bytes()) & orig[n]):
+                res["quitar"].append(n)
+        res["viejo"], res["slots"] = viejo, viejo != self.modelo.viejo and any(
+            isinstance(n, Slot) for s in ("characters", "extrastages") for n in self.modelo.visibles(s))
+        return res
+
+    def _guardar_instalada(self):
+        """Keep the installed version in gestor_versiones/, unless it is there already or GitHub always has it."""
+        v = self.version()
+        if not v["commit"] or v["nombre"] != "nightly" or any(v["commit"].startswith(x["commit"])
+                                                              for x in self.versiones_guardadas()):
+            return
+        orig = self._originales() or {}
+        base = self.raiz / VERSIONES
+        base.mkdir(exist_ok=True)
+        parte = base / "copia.part"
+        suyos = [p for d in ("lib", "external", "data") for p in (self.raiz / d).rglob("*") if p.is_file()]
+        rutas = {n for n in map(self.rel, [*suyos, *(p for p in self.raiz.iterdir() if p.is_file())])
+                 if MOTOR.fullmatch(n)}
+        rutas |= {n for n, h in orig.items() if not MOTOR.fullmatch(n) and (self.raiz / n).is_file()
+                  and huellas((self.raiz / n).read_bytes()) & h}
+        try:
+            with zipfile.ZipFile(parte, "w", zipfile.ZIP_DEFLATED, compresslevel=3) as z:
+                for n in sorted(rutas):
+                    z.write(self.raiz / n, n)
+                if orig:
+                    z.writestr("originales.json", json.dumps({k: sorted(v) for k, v in orig.items()}))
+            self._guardar_zip(parte, v["nombre"])
+        finally:
+            parte.unlink(missing_ok=True)
+
+    def usar_version(self, plan, cambiar=()):
+        """Change the version of the game following a plan of plan_version(), as a single change.
+
+        'cambiar' are the keys of plan["bloques"] to replace too.
+        """
+        if self.modelo.sucio() or self.select.read_bytes() != self.modelo.datos:
+            raise ErrorGestor(tr("Hay cambios sin guardar. Guárdalos o descártalos antes."))
+        self._comprobar_cerrado()
+        antes = self.version()
+        self._guardar_instalada()
+        poner = plan["poner"] + [n for k in cambiar for n in plan["bloques"][k]["rutas"]]
+        copia = self.raiz / COPIAS / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        lista = [{"archivo": n, "antes": self._suma(self.raiz / n), "despues": None} for n in plan["quitar"]]
+        try:
+            with zipfile.ZipFile(plan["ruta"]) as z:
+                for n in poner:
+                    p = copia / "despues" / n
+                    p.parent.mkdir(parents=True, exist_ok=True)
+                    p.write_bytes(z.read(n))
+                    lista.append({"archivo": n, "antes": self._suma(self.raiz / n), "despues": self._suma(p)})
+                commit, fecha = version_de(z.read("Ikemen_GO.exe"))
+            if plan["slots"]:
+                modelo = SelectDef(self.modelo.datos, self.modelo.viejo)
+                modelo.convertir(plan["viejo"])
+                n = self.rel(self.select)
+                p = copia / "despues" / n
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(modelo.bytes())
+                lista.append({"archivo": n, "antes": self._suma(self.select), "despues": self._suma(p)})
+            m = NOMBRE_VERSION.fullmatch(plan["ruta"].name)
+            datos = {"cambio": tr("Cambiar Ikemen GO de {} a {}", nombre_version(antes), nombre_version(
+                {"nombre": m[1], "fecha": fecha, "commit": commit})), "cambiados": lista}
+            copia.mkdir(parents=True, exist_ok=True)
+            (copia / "info.json").write_text(json.dumps(datos, ensure_ascii=False, indent=1), encoding="utf-8")
+            (copia / "deshecho").write_text("1")  # until it is done: if the computer stops now, it can be done again
+            self._intercambiar(copia, datos, True)
+        except (OSError, ErrorGestor, zipfile.BadZipFile):
+            if not any(p.is_file() for p in (copia / "antes").rglob("*")):
+                shutil.rmtree(copia, ignore_errors=True)
+            raise
+        (copia / "deshecho").unlink()
+        self.recargar()
+        self.escanear()
+
+    @staticmethod
+    def _suma(ruta):
+        """Return the SHA-256 of a file, or None if it doesn't exist."""
+        return hashlib.sha256(ruta.read_bytes()).hexdigest() if ruta.is_file() else None
+
+    def _comprobar_cerrado(self):
+        """Raise ErrorGestor if the game is open: Windows doesn't let anyone write on a running program."""
+        try:
+            with (self.raiz / "Ikemen_GO.exe").open("r+b"):
+                pass
+        except FileNotFoundError:
+            pass
+        except OSError:
+            raise ErrorGestor(tr("El juego está abierto. Ciérralo y prueba otra vez.")) from None
+
+    def _intercambiar(self, copia, datos, adelante):
+        """Change the version, or go back if 'adelante' is False, swapping files with the backup folder.
+
+        The files of each side wait in its folders 'antes' and 'despues'. The settings of the game go with them,
+        because each version writes config.ini again in its own way.
+        """
+        de, a = ("antes", "despues") if adelante else ("despues", "antes")
+        self._comprobar_cerrado()
+        for x in datos["cambiados"]:
+            if self._suma(self.raiz / x["archivo"]) != x[de] or self._suma(copia / a / x["archivo"]) != x[a]:
+                raise ErrorGestor(tr("{} ha cambiado después por otro lado, así que no lo toco.", x["archivo"]))
+        config = self.raiz / "save" / "config.ini"
+        if config.is_file():
+            (copia / f"config-{de}.ini").write_bytes(config.read_bytes())
+        suya = copia / f"config-{a}.ini"
+        pares = [(self.raiz / x["archivo"], copia / de / x["archivo"]) for x in datos["cambiados"] if x[de]]
+        pares += [(copia / a / x["archivo"], self.raiz / x["archivo"]) for x in datos["cambiados"] if x[a]]
+        try:
+            self._aplicar(pares, [(config, suya.read_bytes())] if config.is_file() and suya.is_file() else [])
+        except OSError as e:  # everything is back in its place
+            raise ErrorGestor(tr("No se puede cambiar {}: otro programa lo está usando. Cierra el juego y prueba otra "
+                                 "vez.", Path(e.filename or "Ikemen_GO.exe").name)) from None
+        self._quitar_vacias([x for x in datos["cambiados"] if not x[a]])
+
     # ---- writing
     # Originals go to gestor_copias/<date>/ with an info.json that deshacer() reads. It has 'archivo' for one
     # file, 'varios' for several, 'nuevos' for installed files,
     # 'renombrado' for a renamed song and 'borrados' for deleted files.
     # deshacer() leaves there what rehacer() needs, and a 'deshecho' file: empty if it was undone by an old version
-    # of the manager, which didn't keep it.
+    # of the manager, which didn't keep it. A change of version has 'cambiados', and its files wait in the folders
+    # 'antes' and 'despues'.
 
     def _con_extra(self, modelo):
         """Return the normalised paths of stages with extra music for the whole match."""
@@ -4410,7 +4972,7 @@ class Gestor:
         res = {"igual": max(0, hay - caben)}
         sitios = {}
         for como, k in (("recordar", norm(ruta)), ("sueltos", "*")):
-            modelo = SelectDef(self.modelo.datos)
+            modelo = SelectDef(self.modelo.datos, self.modelo.viejo)
             poner_colocacion(modelo, ajustes.get("colocaciones", {}).get(k) or [])
             usa = sum(ocupa(n) for n in modelo.visibles("characters"))
             if k in ajustes.get("colocaciones", {}) and modelo.sucio() and modelo.bytes() not in sitios.values() \
@@ -4457,7 +5019,7 @@ class Gestor:
             claves = {**claves, **suyas}
         if claves:  # the characters skip the cells left for the portraits
             nuevo = poner_claves(nuevo, "select info", claves)
-        modelo = SelectDef(self.modelo.datos)
+        modelo = SelectDef(self.modelo.datos, self.modelo.viejo)
         guardadas = leer_ajustes(self.raiz).get("colocaciones", {})
         if como in ("recordar", "sueltos"):
             poner_colocacion(modelo, guardadas[norm(ruta) if como == "recordar" else "*"])
@@ -4703,6 +5265,10 @@ class Gestor:
         if not copia:
             raise ErrorGestor(tr("No hay ningún cambio que deshacer."))
         datos = json.loads((copia / "info.json").read_text(encoding="utf-8"))
+        if "cambiados" in datos:
+            self._intercambiar(copia, datos, False)
+            (copia / "deshecho").write_text("1")
+            return datos["cambio"]
         if "nuevos" in datos:
             hay = [x for x in datos["nuevos"] if (self.raiz / x["archivo"]).exists()]
             for x in hay:
@@ -4753,6 +5319,10 @@ class Gestor:
                 raise ErrorGestor(tr("No hay ningún cambio que rehacer."))
             copia = self.raiz / COPIAS / hay[-1]
         datos = json.loads((copia / "info.json").read_text(encoding="utf-8"))
+        if "cambiados" in datos:
+            self._intercambiar(copia, datos, True)
+            (copia / "deshecho").unlink()
+            return datos["cambio"]
         motif, config = datos.get("motif"), self.raiz / "save" / "config.ini"
         lista = [] if "nuevos" in datos else datos["varios"] if "varios" in datos else [
             dict(datos, copia="original.def")]
@@ -6958,24 +7528,38 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
     # ---- installing from files
     # Slow work runs in a thread through esperando(). That thread must never touch Tk.
 
-    def esperando(mensaje, accion):
-        """Run something slow without freezing the window and return (ok, result)."""
+    def esperando(mensaje, accion, progreso=False):
+        """Run something slow without freezing the window and return (ok, result).
+
+        With 'progreso' it can be cancelled, and the action gets a function to tell (bytes done, total).
+        """
         d = tk.Toplevel(root)
         d.title(tr("Gestor Ikemen GO"))
         d.transient(root)
         d.geometry(f"+{root.winfo_rootx() + px(360)}+{root.winfo_rooty() + px(240)}")
         ttk.Label(d, text=mensaje, padding=px(16)).pack()
-        b = ttk.Progressbar(d, mode="indeterminate", length=px(260))
+        b = ttk.Progressbar(d, mode="determinate" if progreso else "indeterminate", length=px(260))
         b.pack(padx=px(16), pady=(0, px(16)))
-        b.start(20)
-        d.protocol("WM_DELETE_WINDOW", lambda: None)
+        va, res = {"hecho": 0, "total": 1, "fuera": False}, []
+        if progreso:
+            cuanto = ttk.Label(d)
+            cuanto.pack()
+            ttk.Button(d, text=tr("Cancelar"), command=lambda: va.update(fuera=True)).pack(pady=px(12))
+        else:
+            b.start(20)
+        d.protocol("WM_DELETE_WINDOW", lambda: va.update(fuera=progreso))
         d.grab_set()
-        res = []
+
+        def avisar(hecho, total):
+            """Keep how far it is, and stop it if the user has cancelled."""
+            if va["fuera"]:
+                raise ErrorGestor("")
+            va.update(hecho=hecho, total=total)
 
         def hilo():
             """Run the action in the thread and keep its result or its error."""
             try:
-                res.append((True, accion()))
+                res.append((True, accion(avisar) if progreso else accion()))
             except (ErrorGestor, OSError) as e:
                 res.append((False, str(e)))
             except Exception as e:  # the waiting dialog must never stay open
@@ -6986,21 +7570,24 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         def mirar():
             """Close the waiting dialog once the thread has finished."""
             if t.is_alive():
+                if progreso:
+                    b.config(value=100 * va["hecho"] / va["total"])
+                    cuanto.config(text=tr("{} de {}", tamano(va["hecho"]), tamano(va["total"])))
                 d.after(50, mirar)
             else:
                 d.destroy()
         d.after(50, mirar)
         root.wait_window(d)
         bien, r = res[0]
-        if not bien:
+        if not bien and r:
             messagebox.showerror(tr("No se ha podido hacer"), r)
         return bien, r
 
-    def elegir_de_lista(rotulo, aviso, columnas, filas, boton, al_aceptar, extra=None):
+    def elegir_de_lista(rotulo, aviso, columnas, filas, boton, al_aceptar, extra=None, libre=False):
         """Show a dialog with a tickable list.
 
         'filas' are (values, ticked, allowed). 'al_aceptar' gets the ticked indices and returns True to close;
-        'extra' can add widgets above the list.
+        'extra' can add widgets above the list, and 'libre' allows accepting with nothing ticked.
         """
         d = tk.Toplevel(root)
         d.title(rotulo)
@@ -7022,8 +7609,8 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             """Redraw the tick boxes and the accept button."""
             for i, v in marcas.items():
                 t.set(i, "x", "✕" if not filas[int(i)][2] else "☑" if v else "☐")
-            b_ok.config(text=f"{boton} ({sum(marcas.values())})")
-            b_ok.state(["!disabled" if any(marcas.values()) else "disabled"])
+            b_ok.config(text=boton if libre else f"{boton} ({sum(marcas.values())})")
+            b_ok.state(["!disabled" if libre or any(marcas.values()) else "disabled"])
 
         def alternar(ids):
             """Toggle the given rows if they are allowed."""
@@ -8015,6 +8602,16 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
     # ---- Screenpacks tab: switch, install and delete screenpacks
     # The table comes from g.screenpacks(). Anything that changes files ends in refrescar(), like in the other tabs.
 
+    def poner_datos(marco, filas, ancho):
+        """Fill a frame with (label, text) pairs, one per row and with the label in bold."""
+        for w in marco.winfo_children():
+            w.destroy()
+        for fila, (rotulo, valor) in enumerate(filas):
+            ttk.Label(marco, text=rotulo + ":", font=("Segoe UI", 9, "bold")).grid(
+                row=fila, column=0, sticky="nw", padx=(0, px(8)), pady=px(1))
+            ttk.Label(marco, text=valor, wraplength=ancho, justify="left").grid(
+                row=fila, column=1, sticky="w", pady=px(1))
+
     class Packs:
         """The list of installed screenpacks with a drawing of the selected one."""
 
@@ -8084,14 +8681,8 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             self.b_usar.config(text=tr("Colocar personajes…") if x and x["activo"] else tr("Usar este…"))
             self.b_usar.state(["!disabled" if x and not x["graves"] else "disabled"])
             self.b_borrar.state(["!disabled" if x and not x["activo"] else "disabled"])
-            for w in self.detalle.winfo_children():
-                w.destroy()
             filas = self.datos(x) if x else []
-            for fila, (rotulo, valor) in enumerate(filas):
-                ttk.Label(self.detalle, text=rotulo + ":", font=("Segoe UI", 9, "bold")).grid(
-                    row=fila, column=0, sticky="nw", padx=(0, px(8)), pady=px(1))
-                ttk.Label(self.detalle, text=valor, wraplength=self.ANCHO - px(125), justify="left").grid(
-                    row=fila, column=1, sticky="w", pady=px(1))
+            poner_datos(self.detalle, filas, self.ANCHO - px(125))
             if x:  # the music is always the last row
                 ttk.Button(self.detalle, text=tr("Poner o cambiar música…"), command=lambda: musica_del_pack(x)).grid(
                     row=len(filas), column=1, sticky="w", pady=px(2))
@@ -8584,12 +9175,253 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
     fichas.add(fc, text=tr("Copias de seguridad"))
     copias_v = Copias(fc)
 
+    # ---- "Game version" tab: GitHub is only asked when the user presses the button
+
+    class Versiones:
+        """The installed version of Ikemen GO, those kept on disk and those that can be downloaded."""
+
+        ANCHO = px(440)
+
+        def __init__(self, padre):
+            """Build the table, the details and the buttons."""
+            self.lista, self.publicadas, self.cambios = [], [], {}
+            ttk.Label(padre, wraplength=px(1120), justify="left", text=tr(
+                "Pon otra versión de Ikemen GO, más nueva o más antigua. Tus personajes, stages, música y ajustes se "
+                "quedan como están, y siempre puedes volver a la que tenías.")).pack(anchor="w", pady=(0, px(8)))
+            self.titulo = ttk.Label(padre, font=("Segoe UI", 12, "bold"))
+            self.titulo.pack(anchor="w", pady=(0, px(8)))
+            pie_v = ttk.Frame(padre)
+            pie_v.pack(side="bottom", fill="x", pady=(px(8), 0))
+            self.b_usar = ttk.Button(pie_v, text=tr("Usar esta versión…"), command=self.usar)
+            self.b_usar.pack(side="left")
+            self.b_borrar = ttk.Button(pie_v, text=tr("Borrar la guardada…"), command=self.borrar)
+            self.b_borrar.pack(side="left", padx=px(6))
+            ttk.Button(pie_v, text=tr("Buscar versiones en GitHub"), command=self.buscar).pack(side="right")
+            derecha = ttk.Frame(padre, width=self.ANCHO)
+            derecha.pack(side="right", fill="y", padx=(px(10), 0))
+            derecha.pack_propagate(False)
+            self.detalle = ttk.Frame(derecha)
+            self.detalle.pack(anchor="w", fill="x")
+            self.b_web = ttk.Button(derecha, text=tr("Ver en GitHub"), command=lambda: webbrowser.open(
+                self.elegida()["publicada"]["web"]))
+            self.nov = tk.Text(derecha, wrap="word", font=("Segoe UI", 9), relief="flat", bg=root.cget("bg"),
+                               state="disabled", cursor="arrow")
+            self.nov.tag_configure("titulo", font=("Segoe UI", 9, "bold"), spacing1=px(8), spacing3=px(2))
+            self.nov.tag_configure("linea", lmargin1=px(6), lmargin2=px(16), spacing3=px(1))
+            m, self.t = tabla(padre, [("n", tr("Versión"), 190, True), ("f", tr("Fecha"), 90, False),
+                                      ("t", tr("Tipo"), 110, False), ("e", tr("Estado"), 220, True)],
+                              selectmode="browse")
+            m.pack(side="left", fill="both", expand=True)
+            self.t.tag_configure("activo", font=("Segoe UI", 9, "bold"))
+            self.t.bind("<<TreeviewSelect>>", lambda e: self.ver())
+
+        def elegida(self):
+            """Return the selected version, or None."""
+            s = self.t.selection()
+            return next((x for x in self.lista if s and x["commit"] == s[0]), None)
+
+        def pintar(self):
+            """Join the installed version, the kept ones and the published ones, and fill the table."""
+            antes, v, hay = self.t.selection(), g.version(), {}
+            for clase, x in [*(("publicada", x) for x in self.publicadas),
+                             *(("guardada", x) for x in g.versiones_guardadas()),
+                             *([("puesta", v)] if v["commit"] else [])]:
+                k = x["commit"][:12]
+                hay.setdefault(k, {"commit": k, "nombre": x["nombre"], "fecha": x["fecha"]})[clase] = x
+            self.lista = sorted(hay.values(), key=lambda x: x["fecha"], reverse=True)
+            self.titulo.config(text=tr("Tienes: {}", nombre_version(v)))
+            self.t.delete(*self.t.get_children())
+            for x in self.lista:
+                f, pub = x["fecha"], x.get("publicada")
+                sitio = tr("● la que tienes") if "puesta" in x else tr("guardada en tu disco ({})", tamano(
+                    x["guardada"]["bytes"])) if "guardada" in x else tr("se puede descargar ({})", tamano(pub["bytes"]))
+                self.t.insert("", "end", iid=x["commit"], tags=("activo",) if "puesta" in x else (), values=(
+                    x["nombre"], f"{f[6:]}/{f[4:6]}/{f[:4]}", self.tipo(x)[0], sitio))
+            if self.lista:
+                self.t.selection_set(antes[0] if antes and self.t.exists(antes[0]) else self.lista[0]["commit"])
+            self.ver()
+
+        @staticmethod
+        def tipo(x):
+            """Return the kind of a version and what that means."""
+            if x["nombre"] == "nightly":
+                return tr("de desarrollo"), tr("de desarrollo. Sale casi a diario con lo último, y puede traer fallos. "
+                                               "GitHub solo conserva la más reciente.")
+            if "-" in x["nombre"]:
+                return tr("candidata"), tr("candidata a ser la siguiente estable.")
+            return tr("estable"), tr("estable. La más probada.")
+
+        def ver(self):
+            """Show the details of the selected version."""
+            x = self.elegida()
+            self.b_usar.state(["!disabled" if x and "puesta" not in x else "disabled"])
+            self.b_borrar.state(["!disabled" if x and "guardada" in x and "puesta" not in x else "disabled"])
+            self.b_web.pack_forget()
+            self.nov.pack_forget()
+            filas = []
+            if x:
+                filas = [(tr("Versión"), nombre_version(x)), (tr("Tipo"), self.tipo(x)[1])]
+                mas, menos, nuevo, arreglado = self.cambios.get(x["commit"], (0, 0, [], []))
+                if "puesta" in x:
+                    filas.append((tr("Estado"), tr("es la que tienes puesta.")))
+                elif mas or menos:
+                    textos = [tr("trae {} cambios que la tuya no tiene", mas)] * bool(mas) + [
+                        tr("le faltan {} cambios de la tuya", menos)] * bool(menos)
+                    filas.append((tr("Respecto a la tuya"), ", ".join(textos) + "."))
+                if "publicada" not in x and "puesta" not in x and self.publicadas:
+                    filas.append((tr("Ojo"),
+                                  tr("GitHub ya no la tiene. Si borras la guardada, no podrás recuperarla.")))
+                self.escribir([(tr("Nuevo"), nuevo), (tr("Arreglado"), arreglado)])
+            elif not self.lista:
+                filas = [(tr("Versión"), tr("este juego no dice qué versión es."))]
+            poner_datos(self.detalle, filas, self.ANCHO - px(135))
+            if x and "publicada" in x:
+                self.b_web.pack(anchor="w", pady=px(6))
+            if x and any(self.cambios.get(x["commit"], (0, 0, [], []))[2:]):
+                self.nov.pack(fill="both", expand=True)
+
+        def escribir(self, partes):
+            """Write what's new, as lists under a title. The texts are those of Ikemen GO, in English."""
+            self.nov.config(state="normal")
+            self.nov.delete("1.0", "end")
+            for titulo_p, lineas in partes:
+                if lineas:
+                    self.nov.insert("end", f"{titulo_p} ({len(lineas)})\n", "titulo")
+                    self.nov.insert("end", "".join(f"· {l}\n" for l in lineas), "linea")
+            self.nov.config(state="disabled")
+
+        def buscar(self):
+            """Ask GitHub which versions there are and what changes in each one."""
+            suya = g.version()["commit"]
+
+            def preguntar():
+                """Return the versions and {commit: what changes compared to the installed one}."""
+                hay, cambios = g.buscar_versiones(), {}
+                otras = [x["commit"][:12] for x in [*hay, *g.versiones_guardadas()]]
+                for c in dict.fromkeys(otras if suya else []):
+                    if not suya.startswith(c):
+                        try:
+                            cambios[c] = novedades(suya, c)
+                        except ErrorGestor:  # it can be used all the same
+                            pass
+                return hay, cambios
+            bien, res = esperando(tr("Preguntando a GitHub qué versiones hay…"), preguntar)
+            if bien:
+                self.publicadas, self.cambios = res
+                self.pintar()
+                estado.set(tr("Lista de versiones actualizada."))
+
+        def usar(self):
+            """Download the selected version if needed, show what would change and change it."""
+            x, rotulo = self.elegida(), tr("Cambiar de versión")
+            if not x or "puesta" in x:
+                return
+            if g.modelo.sucio():
+                messagebox.showinfo(rotulo, tr("Hay cambios sin guardar. Guárdalos o descártalos antes."))
+                return
+            ruta = x.get("guardada", {}).get("ruta")
+            if not ruta:
+                p = x["publicada"]
+                if not messagebox.askyesno(rotulo, tr(
+                        "Se va a descargar {} ({}) del GitHub oficial de Ikemen GO.\n\nTodavía no se cambia nada: "
+                        "antes verás qué archivos son.\n\n¿Descargarlo?", p["archivo"], tamano(p["bytes"]))):
+                    return
+                bien, ruta = esperando(tr("Descargando {}…", nombre_version(x)),
+                                       lambda avisar: g.descargar_version(p, avisar), True)
+                if not bien:
+                    return
+            bien, plan = esperando(tr("Mirando qué cambiaría en tu juego…"), lambda: g.plan_version(ruta))
+            self.pintar()
+            if not bien:
+                return
+            partes = list(plan["bloques"])
+
+            def aceptar(indices):
+                """Change the version; return False to keep the dialog open."""
+                sonido.parar()
+                return esperando(tr("Cambiando de versión…"),
+                                 lambda: g.usar_version(plan, [partes[i] for i in indices]))[0]
+            elegir_de_lista(
+                rotulo, tr("Lo de esta lista no está como vino con tu versión, así que se queda como lo tienes. Marca "
+                           "lo que prefieras cambiar por lo de {}.", nombre_version(x)) if partes else tr(
+                    "Todo lo demás lo tienes como vino con tu versión."),
+                [("n", tr("Nombre"), 300, True), ("r", tr("Archivos"), 110, False),
+                 ("o", tr("Por qué es distinto"), 520, True)],
+                [((self.parte(k), len(b["rutas"]), self.motivo(b)), False, True)
+                 for k, b in plan["bloques"].items()],
+                tr("Cambiar a {}", nombre_version(x)), aceptar,
+                lambda arriba, _: poner_datos(arriba, self.resumen(x, plan), px(840)), True)
+            if not g.version()["commit"].startswith(x["commit"]):
+                return
+            self.cambios = {}
+            refrescar(tr("Listo: ahora tienes {}. Abre el juego para probarla.", nombre_version(x)))
+
+        @staticmethod
+        def parte(k):
+            """Return the name of a part of the game, as plan_version() calls them."""
+            tipo, _, nombre = k.partition("/")
+            return tr("Barras de vida, efectos, sonidos y letras") if k == "data" else {
+                "data": tr("Screenpack {}", nombre), "stages": tr("Stage {}", nombre),
+                "chars": tr("Personaje {}", nombre)}.get(tipo, k)
+
+        @staticmethod
+        def motivo(b):
+            """Say why a part is not as it came: changed by the user, or from another version."""
+            suyos = ", ".join(n.rpartition("/")[2] for n in b["tuyos"][:4]) + ("…" if len(b["tuyos"]) > 4 else "")
+            viejos = tr("el resto viene de otra versión oficial") if suyos else tr("viene de otra versión oficial")
+            return "; ".join(filter(None, [
+                tr("lo has cambiado tú: {}", suyos) if suyos else "", viejos if b["viejos"] else "",
+                tr("no se ha podido comprobar de dónde viene") if b["dudosos"] else ""]))
+
+        @staticmethod
+        def resumen(x, plan):
+            """Return what the change does as (label, text) pairs."""
+            del_motor = sum(bool(MOTOR.fullmatch(n)) for n in plan["poner"])
+            res = [(tr("Programa"), tr("se cambian {} archivos: el juego, sus librerías, sus scripts y sus reglas "
+                                       "comunes.", del_motor))]
+            if len(plan["poner"]) > del_motor:
+                res.append((tr("Contenido de serie"), tr("se actualizan {} archivos que tienes como vinieron.",
+                                                         len(plan["poner"]) - del_motor)))
+            res.append((tr("No se toca"), tr("tus personajes, stages, música, ajustes y los demás screenpacks.")))
+            if plan["slots"]:
+                vieja = tr("select.def se adapta, porque {} los escribe de otra forma. Los stages agrupados saldrán "
+                           "sueltos en el juego; el gestor guarda los grupos para cuando vuelvas.", nombre_version(x))
+                res.append((tr("Slots"), vieja if plan["viejo"] else tr("select.def se adapta a cómo los escribe {}.",
+                                                                        nombre_version(x))))
+            if plan["motor"]:
+                res.append((tr("Ojo"), tr("habías cambiado {}, y tienen que ser de la misma versión que el juego. Los "
+                                          "tuyos se guardan en la copia.", ", ".join(plan["motor"][:5]))))
+            if not plan["conocidos"]:
+                res.append((tr("Ojo"), tr("no se puede saber qué archivos son los originales, así que todo lo que sea "
+                                          "distinto se queda como está.")))
+            res.append((tr("Para volver"), tr("se guarda copia de todo: «Deshacer último cambio», o elegir aquí la "
+                                              "versión que tenías.")))
+            return res
+
+        def borrar(self):
+            """Ask twice and delete a version kept on disk."""
+            x, rotulo = self.elegida(), tr("Borrar versión guardada")
+            unica = x["nombre"] == "nightly" and "publicada" not in x
+            if messagebox.askyesno(rotulo, tr("¿Borrar {} de tu disco ({})?", nombre_version(x), tamano(
+                    x["guardada"]["bytes"])), icon="warning", default="no") and messagebox.askyesno(rotulo, tr(
+                        "Última comprobación: GitHub no conserva las nightly antiguas, así que no podrás volver a esta "
+                        "versión.\n\n¿Seguro?") if unica else tr("Podrás descargarla otra vez desde aquí.\n\n¿Seguro?"),
+                        icon="warning", default="no"):
+                intentar(lambda: g.borrar_version(x["guardada"]["ruta"]))
+                self.pintar()
+
+    fv = ttk.Frame(fichas, padding=px(12))
+    fichas.add(fv, text=tr("Versión del juego"))
+    versiones_v = Versiones(fv)
+
     def cambio_ficha(_):
         """Refresh the tab that has just been opened."""
         if fichas.select() == str(fs):
             packs.pintar()
         if fichas.select() == str(fc):
             copias_v.pintar()
+        if fichas.select() == str(fv):
+            versiones_v.pintar()
         if fichas.select() == str(fm):
             pintar_musica()  # select.def can set music too
         grupos.dibujar()
@@ -8610,6 +9442,8 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             visto[0] = ultimo
             podar()
         b_deshacer.state(["!disabled" if not sucio and ultimo else "disabled"])
+        if fichas.select() == str(fv):
+            versiones_v.pintar()
         if fichas.select() == str(fc):
             copias_v.pintar()
         actualizar_resumen()

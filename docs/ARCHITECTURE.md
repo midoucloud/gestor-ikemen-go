@@ -15,7 +15,8 @@ disk     Gestor: scans, checks, saves, undoes, redoes
             ├── SelectDef           editable copy of data/select.def, in memory
             ├── leer_def            read-only view of any .def
             ├── sprite_png, componer   images from .sff files
-            └── extraer, es_audio   archives and songs
+            ├── extraer, es_audio   archives and songs
+            └── pedir, consultar    GitHub, only for the versions of the game
 ```
 
 `Gestor` and everything below it work without the window, so they can be tested from a plain script:
@@ -48,6 +49,8 @@ print(len(g.chars_disco), len(g.stages_disco), len(g.canciones))
 | archives | `descomprimir`, `extraer` | `.zip`, `.7z`, `.rar`; `ErrorDanado` when one is broken |
 | screenpacks | `rejilla`, `huecos_de_lista`, `filas_vistas`, `poner_claves`, `parrilla_para` | The grid of a `system.def`, and changing single values |
 | | `leer_colocacion`, `poner_colocacion`, `agrupar_para` | Where each character is, and grouping them to fit |
+| versions of the game | `versiones_publicadas`, `novedades`, `pedir`, `consultar` | The only code that uses the network |
+| | `version_de`, `slots_viejos`, `huellas`, `bloque` | What a program, a `main.lua` or a file says about its version |
 | disk | `Gestor` | The only code that writes to the game folder |
 | song playback | `Reproductor` | Windows' MFPlay through ctypes |
 | window | `ventana`, `CAMPOS`, `LISTAS` | The whole interface |
@@ -70,6 +73,8 @@ Inside `ventana`:
 | `musica_del_pack` | Dialog with the music of each screen of a screenpack |
 | `cambiar_pack` | Dialog with the ways of placing the characters |
 | `Copias`, `podar` | Backups tab, and applying the total and the space limit |
+| `Versiones` | Game version tab: the table, what's new, and the dialog with what would change |
+| `esperando` | Runs slow work in a thread; with `progreso`, it shows how far it is and can be cancelled |
 
 ## What happens when…
 
@@ -107,6 +112,46 @@ Inside `ventana`:
 
 **The user goes back to a change.** `Gestor.pasos` lists the backups to go through and `Gestor.restaurar` calls `Gestor.deshacer` on each one, newest first. For a change that can be redone it calls `Gestor.rehacer`, oldest first. `Gestor.copias` marks as `rehacible` only those undone after the last change that stands, so any new change closes the way forward. If one step fails, the ones already taken are reverted. Each step is all or nothing too, thanks to `_aplicar`.
 
+**Versions are looked for.** `Versiones.buscar` calls `Gestor.buscar_versiones` and, for each version, `novedades`. GitHub is only asked here and when a version is used, always after pressing a button. `Versiones.pintar` joins three lists by commit: the installed one (`Gestor.version`, read from the build data inside `Ikemen_GO.exe`), those in `gestor_versiones` (`Gestor.versiones_guardadas`) and the published ones.
+
+**The version is changed.** It takes three steps, and only the last one touches the game:
+
+1. `Gestor.descargar_version` downloads the `.zip`, compares its SHA-256 with the one GitHub gives, and keeps it in `gestor_versiones`.
+2. `Gestor.plan_version` compares the game with the new version and with the one installed (`Gestor._originales`). Files of the program (`MOTOR`) are always replaced. The rest are replaced if they are as they came. If not, their whole `bloque` stays and is offered in the dialog. `Gestor._es_oficial` tells what the user changed from what comes from another official version. The next section has the details.
+3. `Gestor.usar_version` keeps the version being left (`Gestor._guardar_instalada`) and writes the change as one backup, with the files in `antes` and `despues` and the list in `cambiados` of `info.json`. `Gestor._intercambiar` swaps them, and is also what undo and redo use. `config.ini` travels with the backup, because each version writes it again in its own way.
+
+**select.def is adapted to a version.** `SelectDef.viejo` says how slots are written and `SelectDef.convertir` changes it. `Gestor.recargar` finds it out with `slots_viejos`. For v1.0.0, slots are `slot = {` with the keys in `TECLAS_SLOT`, and stage slots are left as comments (`;gestor: slot {`) that `SelectDef` still understands.
+
+## How versions are compared
+
+**Which version is which.** A version is its commit, never its name, because every nightly is called `nightly`. `version_de` reads `vcs.revision` and `vcs.time` from the data Go leaves inside `Ikemen_GO.exe`. The names of the stable ones are learnt in `Gestor.buscar_versiones` and kept in the settings under `versiones`; until then, an installed version that isn't kept on disk is shown as a nightly. Published versions show the day they were released, and the others the day of their commit, so the date of one version can move by a day.
+
+**What a version brings.** `novedades` uses GitHub's `compare/<installed>...<other>`. `ahead_by` and `behind_by` are the changes it adds and lacks; two versions from different branches have both. The lists come from the commit messages: `feat:` is new and `fix:` is fixed. Those with the scope of another system, such as `fix(macos):`, are left out. It reads 500 commits at most.
+
+**Whether two files are the same.** `huellas` returns the names git gives to a file (the SHA-1 of its blob), as it is and with Unix line endings. Two files are the same if they share any. So files on disk, in a `.zip` and in GitHub's lists can be compared without downloading them, and git changing the line endings doesn't count as a change.
+
+**How a file came.** `Gestor._originales` returns `{file: names}` for the installed version, from the first of these that works:
+
+1. What was already found out, kept in `gestor_versiones/consultas.json`.
+2. Its `.zip` in `gestor_versiones`. Those made by `_guardar_instalada` only have the program and the files that were as they came, so they carry the whole list in `originales.json`.
+3. The lists of files on GitHub. A release joins two repositories, Ikemen-GO and Ikemen-GO-Screenpack, and nothing says which commit of the second one was used. So it takes the last three until an hour after the program's commit, and any of their contents counts as original.
+
+If none works it returns `None`, and the plan says so in `conocidos`.
+
+**What happens to each file.** `Gestor.plan_version` goes through the files of the new version. `data/select.def` and `save/` are skipped, and the rest end up in one of these keys:
+
+| On disk | Belongs to `MOTOR` | Doesn't |
+|---|---|---|
+| Same as the new one | nothing | nothing |
+| As it came | `poner` | `poner`, unless another file of its `bloque` isn't as it came |
+| Not as it came | `poner`, and `motor` to warn about it | `bloques`: the whole part stays unless the user ticks it |
+| Missing, and the installed version had it | `poner` | nothing: the user deleted it |
+| Missing, and the installed version didn't have it | `poner` | `poner` |
+
+Then `quitar` gets the files of the program that the new version doesn't have: everything in `lib`, and the rest only if they are as they came. Files that are in neither version are never looked at.
+
+**Who changed it.** `Gestor._es_oficial` asks GitHub for the blob with that name. If the repository has it, the file comes from some official version (`viejos`); if not, the user changed it (`tuyos`); without an answer, it is `dudosos`. It only changes the text in the dialog, never what is replaced.
+
 ## Where to change things
 
 | To… | Change |
@@ -138,6 +183,12 @@ Inside `ventana`:
 | Change what is shown about a screenpack | `Packs.datos` |
 | Change what is never copied from a download | `PROGRAMAS` |
 | Change the backup limits offered, or how many the space limit always keeps | `Copias.TOTALES`, `Copias.LIMITES` and `MINIMO_COPIAS` |
+| Change which files always go with the program | `MOTOR` |
+| Change which files are replaced together | `bloque` |
+| Change what happens to each file | `Gestor.plan_version`, and the tables in this page and in both READMEs |
+| Change which changes are listed as new or fixed | `novedades` |
+| Change which versions are offered | `versiones_publicadas` and `NOMBRE_VERSION` |
+| Change what is shown about a version | `Versiones.ver`, and `Versiones.resumen` for the dialog |
 | Save a new kind of change | Add what it needs to `info.json`, and teach both `Gestor.deshacer` and `Gestor.rehacer` to use it |
 | Add a saved setting | `guardar_ajuste` to write it and `leer_ajustes` to read it |
 | Add a game mode | `MODOS` (default matches) and `NOMBRE_MODO` (its label) |
@@ -149,6 +200,7 @@ Inside `ventana`:
 - **Untouched lines stay identical.** Saving without changes must produce the same file.
 - **Expected problems raise `ErrorGestor`** with a text for the user. In the window, wrap the action in `intentar`.
 - **Never delete user files.** Move them with `Gestor._retirar`, so that they can be recovered. Only `Gestor.borrar_copias` deletes for good, and only backups.
+- **Only ask GitHub when the user presses a button**, always through `pedir`, and remember the answers: it takes 60 questions an hour.
 - **Threads never touch Tk.** Slow work goes through `esperando`.
 - **Every function has an English docstring**, and comments are in English. UI texts are in Spanish, through `tr`.
 - **Try changes on a copy of the game folder**, and check the effect in the game itself.
@@ -175,6 +227,11 @@ Found by testing with the real game, and the reason for some code that may look 
 - A palette only recolours the sprites that share the main one. Many big portraits have their own and never change.
 - `[Quotes]` is only read from the file in `cns`, not from the `st` ones. A section in the game's language, such as `[en.Quotes]`, wins. Anything after a semicolon is lost.
 - Without a number from the character's code, the victory screen picks one of its quotes at random.
+
+- The program, `external/script` and the common files in `data` only work with those of the same version.
+- v1.0.0 reads slots as `slot = {`, needs `next` and `previous` to reach the characters after the first, and has no slots for stages. Later versions read `slot {`. Each one takes the other's as separate characters.
+- v1.0.0 rewrites `config.ini` when it starts: it changes the comments and adds two options of its own, but keeps the value of those it doesn't know.
+- Windows doesn't let anyone replace `Ikemen_GO.exe` while the game is open.
 
 ## Names in Spanish
 

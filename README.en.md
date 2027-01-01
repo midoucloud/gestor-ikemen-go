@@ -19,6 +19,7 @@ A simple window to organise your [Ikemen GO](https://github.com/ikemen-engine/Ik
 - **Screenpacks:** install them, see them drawn, switch between them, and place the characters that don't fit.
 - **Delete:** characters, stages, songs and screenpacks, with two confirmations and a way back.
 - **Undo:** the original is backed up before every change, and you can go back to any earlier point.
+- **Game version:** move to a newer or older version of Ikemen GO without losing what is yours, and go back to the one you had.
 - **Language:** Spanish or English.
 
 ## Requirements
@@ -30,7 +31,7 @@ A simple window to organise your [Ikemen GO](https://github.com/ikemen-engine/Ik
 | **Ikemen GO** | Already installed, with its `data/select.def` file. |
 | **7-Zip** | Optional. Needed for `.7z` and recommended for `.rar`. `.zip` files open without it. |
 
-Linux and macOS are untested. Listening to songs inside the app only works on Windows.
+You only need an internet connection to change the version of the game. Linux and macOS are untested. Listening to songs inside the app only works on Windows.
 
 ## Installation
 
@@ -50,7 +51,7 @@ Linux and macOS are untested. Listening to songs inside the app only works on Wi
 
 4. Double-click `Gestor Ikemen.pyw`.
 
-To **update**, close the app and replace the file with the new one. To **uninstall**, delete the file, `gestor_ajustes.json` and the `gestor_copias` folder. Once that folder is gone you can no longer undo changes.
+To **update**, close the app and replace the file with the new one. To **uninstall**, delete the file, `gestor_ajustes.json` and the `gestor_copias` and `gestor_versiones` folders. Without the first one you can no longer undo changes, and without the second you lose the game versions kept on disk.
 
 You can also run it from a terminal, giving it the game folder:
 
@@ -141,6 +142,49 @@ Every time you save, install, import or delete something, the app keeps what was
 - **Changes** is how many backups are kept, and **Space limit** how much room they can take. When you save something that goes beyond that, the oldest ones are deleted on their own. The space limit always keeps the last 20 changes; the total doesn't. If you don't choose any, nothing is deleted.
 - **Delete this and older ones** and **Delete those already undone** remove them by hand, asking twice. What you delete there can't be recovered.
 
+### Game version
+
+To change the version of Ikemen GO, to a newer or an older one.
+
+![Game version](docs/en/version.png)
+
+1. **Look for versions on GitHub** asks which versions there are on the [official GitHub](https://github.com/ikemen-engine/Ikemen-GO/releases). Select one to see what it adds and fixes compared to yours.
+2. **Use this version…** downloads it, checks that it arrived intact and shows you what will change. Your game isn't touched until you accept.
+
+- **What changes:** the program, its libraries, its scripts and its common rules. Also whatever came with the game and is still as it came.
+- **What doesn't:** your characters, stages, music, settings and the other screenpacks. If you have modified something built in, such as the `ikemen1` screenpack, it stays as you have it. It is listed in case you prefer the one from the new version.
+- **Going back:** with **Undo last change**, from **Backups**, or by picking the one you had again, which is kept on your disk. Undoing also brings back the settings you had at that moment.
+- **Space:** each version kept takes 50 to 70 MB, and each change also leaves a backup of what was replaced. **Delete the one on disk…** removes those you don't want.
+- **Nightly:** this is the development version. GitHub only keeps the latest one, so you will only have the older ones if they are on your disk.
+- **v1.0.0:** it writes slots another way, and the app adapts `select.def` both on the way there and back. It can't group stages: they show up one by one in the game, but the app remembers the groups.
+- Versions before v1.0.0 aren't offered, because their settings and screenpacks are of another kind.
+- Close the game before changing. GitHub takes 60 questions an hour; if they run out, the app tells you.
+
+#### How versions are compared
+
+**What each one brings.** The program has written inside which exact point of the code it was built from. The app reads yours and asks GitHub for the difference with that of the other version:
+
+- **It has N changes that yours doesn't:** what you gain by changing.
+- **It lacks N changes that yours has:** what you lose. A version can have both. v1.0.0, for example, has 146 changes that aren't in the nightly of 31/12/2026, and lacks 1024 of its changes.
+- **New** and **Fixed:** the changes its authors mark that way. They add up to less than the total because internal changes, and those marked for the web, Linux, macOS, Android or iOS, aren't listed.
+
+**What changes in your game.** The app compares each file in three places: as it came with your version, as you have it now, and as it comes in the other one.
+
+| The file… | What the app does |
+|---|---|
+| is the same in the other version | Nothing. If only the line endings differ, it counts as the same. |
+| belongs to the program | Always replaces it, because the whole program must be of the same version. If you had modified it, the app tells you and yours is kept in the backup. |
+| is built in and is as it came | Replaces it with the one from the other version. |
+| is built in, but isn't as it came | It stays as you have it and is listed with the reason: **you have changed it** or **comes from another official version**. |
+| only comes in the other version | Adds it. |
+| is built in and you deleted it | It doesn't come back, unless it belongs to the program. |
+| belongs to the program, but the other version doesn't use it | Removes it, and it is kept in the backup. |
+| didn't come with the game | Doesn't even look at it: it is yours. |
+
+- **Part by part:** if you have changed one file of a screenpack, the whole screenpack stays, because its files only work together. The same goes for each character, for each stage, and for the lifebars, effects, sounds and fonts as a whole.
+- **Never replaced:** `data/select.def` and the `save` folder. In `select.def`, only the way slots are written is adapted.
+- **Without a connection:** if your version isn't kept on disk and GitHub doesn't answer, there is no way to know which files are the original ones. The app tells you and leaves everything that is different as it is, except the program.
+
 ### Delete
 
 **Delete from disk…**, in Characters, Stages and Screenpacks, and **Delete songs…**, in Music, show a list with the files and the size of each item. You confirm twice before anything is deleted.
@@ -156,7 +200,8 @@ Every time you save, install, import or delete something, the app keeps what was
 | File | When |
 |---|---|
 | `data/select.def` | When you click Save. Your comments are kept. |
-| `save/config.ini` | When you switch screenpack. Only the `Motif` line. |
+| `save/config.ini` | When you switch screenpack, only the `Motif` line. When you undo a version change, the one you had comes back. |
+| `Ikemen_GO.exe`, `lib/`, `external/`, `data/`, `font/` and the rest of what comes with the game | When you change version. What you have modified stays, unless you tick it. |
 | A screenpack's `system.def` | When you use it, so that it reads your `select.def` and skips the gaps for the portraits, and when you change its grid or music. |
 | A stage's `.def` | When you set or remove its music. |
 | A character's `.def` | When you choose its menu colour (`pal.defaults`). |
@@ -165,6 +210,7 @@ Every time you save, install, import or delete something, the app keeps what was
 | `chars/`, `stages/`, `sound/`, `data/` | When you install or import. It only adds files and never overwrites existing ones. Deleting moves them to `gestor_copias`. |
 | A song's name | When you use **Fix name…** |
 | `gestor_copias/` | Backups used to undo, and deleted files. |
+| `gestor_versiones/` | The game versions kept on disk, and what GitHub has answered, so as not to ask twice. |
 | `gestor_ajustes.json` | Language, volume, chosen views, backup total and limit, and how the characters and the grid were in each screenpack. |
 
 **Undo last change** restores the files as they were. If another program has modified them since, the app warns you and leaves them alone.

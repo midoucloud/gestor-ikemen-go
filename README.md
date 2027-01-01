@@ -17,6 +17,7 @@ Una ventana sencilla para organizar tu [Ikemen GO](https://github.com/ikemen-eng
 - **Screenpacks:** instalarlos, verlos dibujados, cambiar de uno a otro y recolocar a los personajes que no quepan.
 - **Borrar:** personajes, stages, canciones y screenpacks, con doble confirmación y vuelta atrás.
 - **Deshacer:** antes de cada cambio se guarda una copia del original, y puedes volver a cualquier punto anterior.
+- **Versión del juego:** pasar a una versión de Ikemen GO más nueva o más antigua sin perder lo tuyo, y volver a la que tenías.
 - **Idioma:** español o inglés.
 
 ## Requisitos
@@ -28,7 +29,7 @@ Una ventana sencilla para organizar tu [Ikemen GO](https://github.com/ikemen-eng
 | **Ikemen GO** | Ya instalado, con su archivo `data/select.def`. |
 | **7-Zip** | Opcional. Hace falta para los `.7z` y se recomienda para los `.rar`. Los `.zip` se abren sin él. |
 
-En Linux y macOS no se ha probado. Escuchar canciones dentro del gestor solo funciona en Windows.
+Solo hace falta conexión a internet para cambiar de versión del juego. En Linux y macOS no se ha probado. Escuchar canciones dentro del gestor solo funciona en Windows.
 
 ## Instalación
 
@@ -48,7 +49,7 @@ En Linux y macOS no se ha probado. Escuchar canciones dentro del gestor solo fun
 
 4. Haz doble clic en `Gestor Ikemen.pyw`.
 
-Para **actualizar**, cierra el gestor y sustituye el archivo por el nuevo. Para **desinstalar**, borra el archivo, `gestor_ajustes.json` y la carpeta `gestor_copias`. Si borras esa carpeta, ya no podrás deshacer los cambios.
+Para **actualizar**, cierra el gestor y sustituye el archivo por el nuevo. Para **desinstalar**, borra el archivo, `gestor_ajustes.json` y las carpetas `gestor_copias` y `gestor_versiones`. Sin la primera ya no podrás deshacer los cambios, y sin la segunda pierdes las versiones del juego guardadas.
 
 También puedes abrirlo desde una terminal indicando la carpeta del juego:
 
@@ -139,6 +140,49 @@ Cada vez que guardas, instalas, importas o borras algo, el gestor guarda lo que 
 - **Cambios** es el total de copias que se guardan, y **Espacio máximo**, lo que pueden ocupar. Al guardar algo que se pase, se borran solas las más antiguas. El límite de espacio conserva siempre los últimos 20 cambios; el total no. Si no eliges ninguno, no se borra nada.
 - **Borrar esta y las anteriores** y **Borrar las ya deshechas** las quitan a mano, con doble confirmación. Lo borrado de ahí no se recupera.
 
+### Versión del juego
+
+Para cambiar de versión de Ikemen GO, tanto a una más nueva como a una más antigua.
+
+![Versión del juego](docs/version.png)
+
+1. **Buscar versiones en GitHub** pregunta qué versiones hay en el [GitHub oficial](https://github.com/ikemen-engine/Ikemen-GO/releases). Al elegir una ves qué trae de nuevo y qué arregla respecto a la tuya, en inglés, como lo publican sus autores.
+2. **Usar esta versión…** la descarga, comprueba que ha llegado bien y te enseña qué va a cambiar. Hasta que no lo aceptes, tu juego no se toca.
+
+- **Qué cambia:** el programa, sus librerías, sus scripts y sus reglas comunes. También lo que venía con el juego y sigue como vino.
+- **Qué no cambia:** tus personajes, stages, música, ajustes y los demás screenpacks. Si has modificado algo de serie, como el screenpack `ikemen1`, se queda como lo tienes. Sale en una lista por si prefieres el de la versión nueva.
+- **Volver atrás:** con **Deshacer último cambio**, desde **Copias de seguridad** o eligiendo otra vez la que tenías, que se queda guardada en tu disco. Al deshacer vuelven también los ajustes que tenías en ese momento.
+- **Espacio:** cada versión guardada ocupa entre 50 y 70 MB, y cada cambio deja además una copia de lo sustituido. **Borrar la guardada…** quita las que no quieras.
+- **Nightly:** es la versión de desarrollo. GitHub solo conserva la última, así que las anteriores solo las tendrás si están guardadas en tu disco.
+- **v1.0.0:** escribe los slots de otra forma, y el gestor adapta `select.def` a la ida y a la vuelta. No sabe agrupar stages: salen sueltos en el juego, pero el gestor recuerda los grupos.
+- Las versiones anteriores a la v1.0.0 no se ofrecen, porque sus ajustes y sus screenpacks son de otro tipo.
+- Cierra el juego antes de cambiar. GitHub admite 60 consultas por hora; si se agotan, el gestor te avisa.
+
+#### Cómo se comparan las versiones
+
+**Qué trae cada una.** El programa lleva escrito dentro de qué punto exacto del código salió. El gestor lee el tuyo y le pide a GitHub la diferencia con el de la otra versión:
+
+- **Trae N cambios que la tuya no tiene:** lo que ganas al cambiar.
+- **Le faltan N cambios de la tuya:** lo que pierdes. Una versión puede tener las dos cosas. La v1.0.0, por ejemplo, tiene 146 cambios que no están en la nightly del 31/12/2026, y le faltan 1024 de los suyos.
+- **Nuevo** y **Arreglado:** los cambios que sus autores marcan así. Suman menos que el total porque no salen los cambios internos ni los marcados para la web, Linux, macOS, Android o iOS.
+
+**Qué cambia en tu juego.** El gestor compara cada archivo en tres sitios: como vino con tu versión, como lo tienes ahora y como viene en la otra.
+
+| El archivo… | Qué hace |
+|---|---|
+| es igual en la otra versión | Nada. Si solo cambian los saltos de línea, cuenta como igual. |
+| es del programa | Lo cambia siempre, porque todo el programa tiene que ser de la misma versión. Si lo habías modificado, te avisa y el tuyo queda en la copia. |
+| es de serie y está como vino | Lo cambia por el de la otra versión. |
+| es de serie, pero no está como vino | Se queda como lo tienes y sale en la lista, con el motivo: **lo has cambiado tú** o **viene de otra versión oficial**. |
+| solo viene en la otra versión | Lo añade. |
+| es de serie y lo borraste | No vuelve, salvo que sea del programa. |
+| es del programa, pero la otra versión no lo usa | Lo quita y queda en la copia. |
+| no venía con el juego | Ni lo mira: es tuyo. |
+
+- **Por partes:** si has cambiado un archivo de un screenpack, se queda el screenpack entero, porque sus archivos solo funcionan juntos. Pasa lo mismo con cada personaje, con cada stage y con el conjunto de barras de vida, efectos, sonidos y letras.
+- **Nunca se sustituyen** `data/select.def` ni la carpeta `save`. En `select.def` solo se adapta la forma de escribir los slots.
+- **Sin conexión:** si tu versión no está guardada en el disco y GitHub no responde, no se puede saber qué archivos son los originales. El gestor te lo dice y deja como está todo lo que sea distinto, menos el programa.
+
 ### Borrar
 
 **Borrar del disco…**, en Personajes, Stages y Screenpacks, y **Borrar canciones…**, en Música, enseñan una lista con los archivos y lo que ocupa cada cosa. Te pide confirmación dos veces antes de borrar nada.
@@ -154,7 +198,8 @@ Cada vez que guardas, instalas, importas o borras algo, el gestor guarda lo que 
 | Archivo | Cuándo |
 |---|---|
 | `data/select.def` | Al pulsar Guardar. Conserva tus comentarios. |
-| `save/config.ini` | Al cambiar de screenpack. Solo la línea `Motif`. |
+| `save/config.ini` | Al cambiar de screenpack, solo la línea `Motif`. Al deshacer un cambio de versión, vuelve el que había. |
+| `Ikemen_GO.exe`, `lib/`, `external/`, `data/`, `font/` y lo demás que trae el juego | Al cambiar de versión. Lo que has modificado tú se queda, salvo que lo marques. |
 | El `system.def` de un screenpack | Al usarlo, para que lea tu `select.def` y salte los huecos de los retratos, y al cambiar su parrilla o su música. |
 | El `.def` de un stage | Al ponerle o quitarle música. |
 | El `.def` de un personaje | Al elegir su color en el menú (`pal.defaults`). |
@@ -163,6 +208,7 @@ Cada vez que guardas, instalas, importas o borras algo, el gestor guarda lo que 
 | `chars/`, `stages/`, `sound/`, `data/` | Al instalar o importar. Solo añade archivos, nunca pisa los que hay. Al borrar, pasan a `gestor_copias`. |
 | El nombre de una canción | Al usar **Arreglar nombre…** |
 | `gestor_copias/` | Copias de seguridad para deshacer, y lo borrado. |
+| `gestor_versiones/` | Las versiones del juego guardadas y lo que ha respondido GitHub, para no preguntarlo dos veces. |
 | `gestor_ajustes.json` | Idioma, volumen, vistas elegidas, total y límite de las copias, y cómo estaban los personajes y la parrilla en cada screenpack. |
 
 **Deshacer último cambio** devuelve los archivos a como estaban. Si otro programa los ha modificado después, avisa y no los toca.
