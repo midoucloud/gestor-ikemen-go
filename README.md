@@ -1,6 +1,6 @@
 # Gestor Ikemen GO
 
-[English](README.en.md)
+**Español** · [English](README.en.md)
 
 Una ventana sencilla para organizar tu [Ikemen GO](https://github.com/ikemen-engine/Ikemen-GO) sin editar archivos a mano: personajes, stages, música y rivales. Es un único archivo de Python y no hay que instalar ninguna librería.
 

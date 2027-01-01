@@ -1,12 +1,12 @@
-# Gestor Ikemen GO
+# Ikemen GO Manager (Gestor Ikemen GO)
 
-[Español](README.md)
+[Español](README.md) · **English**
 
 A simple window to organise your [Ikemen GO](https://github.com/ikemen-engine/Ikemen-GO) without editing files by hand: characters, stages, music and opponents. It's a single Python file with no libraries to install.
 
-The app starts in Spanish. To switch, pick **English** in the bottom-left corner.
+> **The app starts in Spanish.** To switch to English, use the **Español** drop-down in the bottom-left corner. It remembers your choice.
 
-![Stages tab](docs/stages.png)
+![Stages tab](docs/en/stages.png)
 
 ## What you can do
 
@@ -14,7 +14,7 @@ The app starts in Spanish. To switch, pick **English** in the bottom-left corner
 - **Stages:** see them with a picture, sort them, group them, and generate previews for those without one.
 - **Install from file:** add characters and stages from `.zip`, `.7z` or `.rar`.
 - **Music:** listen to songs, assign them to stages, import them, and fix names the game can't read.
-- **Matches:** choose how many matches each `order` gets, who is in each one, and who never appears.
+- **Fights:** choose how many fights each `order` gets, who is in each one, and who never appears.
 - **Undo:** the original is backed up before every change.
 - **Language:** Spanish or English.
 
@@ -33,10 +33,21 @@ Linux and macOS are untested. Listening to songs inside the app only works on Wi
 
 1. Install Python from [python.org](https://www.python.org/downloads/windows/), keeping the default options.
 2. Download this repository: green button **Code → Download ZIP**, then unzip it.
-3. Copy `Gestor Ikemen.pyw` into your Ikemen GO folder, **next to `Ikemen_GO.exe`**.
+3. Copy `Gestor Ikemen.pyw` into your Ikemen GO folder, **next to `Ikemen_GO.exe`**:
+
+   ```
+   Ikemen GO/
+   ├── Ikemen_GO.exe
+   ├── Gestor Ikemen.pyw   ← here
+   ├── chars/
+   ├── data/
+   ├── sound/
+   └── stages/
+   ```
+
 4. Double-click `Gestor Ikemen.pyw`.
 
-To **update**, close the app and replace the file. To **uninstall**, delete the file, `gestor_ajustes.json` and the `gestor_copias` folder. Without that folder you can no longer undo changes.
+To **update**, close the app and replace the file with the new one. To **uninstall**, delete the file, `gestor_ajustes.json` and the `gestor_copias` folder. Once that folder is gone you can no longer undo changes.
 
 You can also run it from a terminal, giving it the game folder:
 
@@ -46,13 +57,45 @@ python "Gestor Ikemen.pyw" "C:\path\to\Ikemen GO"
 
 ## How to use it
 
-Changes to characters, stages and matches stay pending until you click **Save**. A stage's own music, installs, imports and previews are written when you confirm them. If the game is open, restart it to see the changes.
+Changes to characters, stages and fights stay pending until you click **Save**. A stage's own music, installs, imports and previews are written when you confirm them. If the game is open, restart it to see the changes.
 
-- **Characters:** drag one onto **the centre** of another to group them in a slot, or onto **an edge** to place it before or after. Characters that are in `chars` but not in the game are listed at the bottom.
-- **Install from file…** shows what each archive contains and where it will go. It never overwrites anything. Installed items are then ticked in the bottom list, ready to be added to the game.
-- **Stages:** switch between **Images** and **List**. You can drag in both.
-- **Music:** pick a stage, pick a song and assign it. It's written to the `bgmusic` line of the stage's `.def`. Songs marked ⚠ have a comma, semicolon or hash in their name, which the game can't read; **Fix name…** renames the file and updates the stages that use it.
-- **Options:** set the number of matches per `order` at the top (`-1` is no limit, `0` is none) and drag characters between orders below. Those in order 0 are never your opponents, but you can still pick them. Survival has its own setup.
+### Characters
+
+![Characters tab](docs/en/characters.png)
+
+- Drag a character onto **the centre** of another to group them in a slot, or onto **an edge** to place it before or after.
+- Set up the selected character on the right. Use Ctrl or Shift to select several.
+- Characters that are in `chars` but not in the game are listed at the bottom. Tick them and click **Add ticked**.
+
+### Install from file
+
+In Characters or Stages, click **Install from file…** and choose one or more archives. You'll see what they contain and where each item will go. Nothing you already have is ever overwritten.
+
+Installing only copies the files. They are then ticked in the bottom list, ready for you to add to the game.
+
+### Stages
+
+- Switch between **Images** and **List** in the top-left corner. You can drag in both.
+- **Generate previews…** creates the picture for stages without one. You see them before saving, and they also show up in the game.
+
+### Music
+
+![Music tab](docs/en/music.png)
+
+- Pick a stage, pick a song and click **Use this song**. It's written to the `bgmusic` line of the stage's `.def`.
+- The ▶ button on each card plays that stage's song. Double-clicking a song plays it too.
+- **Import songs…** takes loose songs or archives, and saves them in `sound` or a subfolder.
+- Songs marked ⚠ have a comma, semicolon or hash in their name, which the game can't read. **Fix name…** renames the file and updates the stages that use it.
+- The **Won't play** group holds files the game can't play, such as a web page saved with an mp3 name.
+
+### Options: fights and order
+
+![Options tab](docs/en/order.png)
+
+- At the top, set how many fights you play against each `order`. `-1` means no limit and `0` means none.
+- Below, see who is in each `order`. Drag characters from one row to another, or click **+** to add them.
+- Characters in the **Never appear** row are never your opponents, but you can still pick them.
+- Survival has its own setup, under the **Survival** button.
 
 ## Files it changes
 
@@ -61,12 +104,20 @@ Changes to characters, stages and matches stay pending until you click **Save**.
 | `data/select.def` | When you click Save. Your comments are kept. |
 | A stage's `.def` | When you set or remove its music. |
 | A stage's `.sff` | When you generate its preview. |
-| `chars/`, `stages/`, `sound/` | When you install or import. It only adds files. |
+| `chars/`, `stages/`, `sound/` | When you install or import. It only adds files and never overwrites existing ones. |
 | A song's name | When you use **Fix name…** |
 | `gestor_copias/` | Backups used to undo. |
 | `gestor_ajustes.json` | Language, volume and chosen views. |
 
-**Undo last change** restores the files. If another program has modified them since, it warns you and leaves them alone.
+**Undo last change** restores the files as they were. If another program has modified them since, the app warns you and leaves them alone.
+
+## Troubleshooting
+
+- **"Can't find … select.def"** ("No encuentro…" in Spanish): the app isn't in the Ikemen GO folder.
+- **Nothing opens when you double-click:** Python isn't installed, or `.pyw` files open with another program. Right-click → **Open with** → **Python**.
+- **A character or stage shows "missing …":** it lacks an essential file. The app won't let you add it, because the game wouldn't start.
+- **An archive won't open:** it may be damaged, password-protected, or need 7-Zip.
+- **A MIDI file doesn't play in the game:** Ikemen GO needs a SoundFont, set in `save/config.ini`.
 
 ## License
 
