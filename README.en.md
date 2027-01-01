@@ -11,6 +11,7 @@ A simple window to organise your [Ikemen GO](https://github.com/ikemen-engine/Ik
 ## What you can do
 
 - **Characters:** arrange them on a grid like your screenpack's, group them in slots, disable them, and set their stage, music or AI for when they're your opponent.
+- **Colours and quotes:** see each character in all its colours, choose the one it has in the menu, and edit what it says when it wins.
 - **Stages:** see them with a picture, sort them, group them, and generate previews for those without one.
 - **Install from file:** add characters and stages from `.zip`, `.7z` or `.rar`.
 - **Music:** listen to songs, assign them to stages, import them, and fix names the game can't read.
@@ -58,14 +59,20 @@ python "Gestor Ikemen.pyw" "C:\path\to\Ikemen GO"
 
 ## How to use it
 
-Changes to characters, stages and fights stay pending until you click **Save**. A stage's own music, installs, imports and previews are written when you confirm them. If the game is open, restart it to see the changes.
+Changes to characters, stages and fights stay pending until you click **Save**. A stage's own music, a character's colour and quotes, installs, imports and previews are written when you confirm them. If the game is open, restart it to see the changes.
 
 ### Characters
 
 ![Characters tab](docs/en/characters.png)
 
 - Drag a character onto **the centre** of another to group them in a slot, or onto **an edge** to place it before or after.
-- Set up the selected character on the right. Use Ctrl or Shift to select several.
+- Set up the selected character on the right. Use Ctrl or Shift to select several. Hover over the **ⓘ** of a field to see what it does.
+- **Opponent order** and **Order in Survival** only take numbers. With 0 it will never be an opponent, and it also tells you if no fight uses that number.
+- **Stage** opens a gallery with a search box. **Unassigned** leaves only the stages that no other character has.
+- **Copy to its variants…** gives the stages and music of the first character in a slot, the main one, to the others. You choose which ones and what gets copied.
+- **Menu colour** shows the character in all its colours, to choose the one it has on the select screen. It is also the first one it uses as an opponent.
+- **Victory quotes** lets you change, add and remove what it says when it wins, or create them if it has none. Some characters pick the quote by number in their code: it tells you so, because added ones may never show.
+- These three options only appear when they can be used. Copying needs a slot with more than one character, and the colour needs several to choose from. Colours and quotes can't be changed if the character is inside a `.zip`.
 - Characters that are in `chars` but not in the game are listed at the bottom. Tick them and click **Add ticked**.
 
 ### Install from file
@@ -78,7 +85,7 @@ Installing only copies the files. They are then ticked in the bottom list, ready
 
 - Switch between **Images** and **List** in the top-left corner. You can drag in both.
 - **Generate previews…** creates the picture for stages without one. You see them before saving, and they also show up in the game.
-- The **stage music** button on the right opens the list of songs. Search by text, double-click to listen and press Enter to choose. Songs nobody uses yet come first.
+- The **Music** button on the right opens the list of songs. Search by text, double-click to listen and press Enter to choose. Songs nobody uses yet come first.
 
 ### Music
 
@@ -117,6 +124,8 @@ Installing only copies the files. They are then ticked in the bottom list, ready
 |---|---|
 | `data/select.def` | When you click Save. Your comments are kept. |
 | A stage's `.def` | When you set or remove its music. |
+| A character's `.def` | When you choose its menu colour (`pal.defaults`). |
+| A character's `.cns` | When you save its victory quotes (`[Quotes]`). |
 | A stage's `.sff` | When you generate its preview. |
 | `chars/`, `stages/`, `sound/` | When you install or import. It only adds files and never overwrites existing ones. Deleting moves them to `gestor_copias`. |
 | A song's name | When you use **Fix name…** |

@@ -9,6 +9,7 @@ Una ventana sencilla para organizar tu [Ikemen GO](https://github.com/ikemen-eng
 ## Qué puedes hacer
 
 - **Personajes:** ordenarlos en una parrilla como la de tu screenpack, juntarlos en slots, desactivarlos y elegir su stage, su música o su IA cuando son tu rival.
+- **Colores y frases:** ver cada personaje con todos sus colores, elegir con cuál sale en el menú y editar lo que dice al ganar.
 - **Stages:** verlos con imagen, ordenarlos, agruparlos y generar la vista previa de los que no la tienen.
 - **Instalar desde archivo:** añadir personajes y stages desde `.zip`, `.7z` o `.rar`.
 - **Música:** escuchar las canciones, asignarlas a cada stage, importarlas y arreglar los nombres que el juego no puede leer.
@@ -56,14 +57,20 @@ python "Gestor Ikemen.pyw" "C:\ruta\a\Ikemen GO"
 
 ## Cómo se usa
 
-Los cambios de personajes, stages y combates quedan pendientes hasta que pulses **Guardar**. La música propia de un stage, las instalaciones, las importaciones y las vistas previas se escriben al confirmarlas. Si tienes el juego abierto, reinícialo para ver los cambios.
+Los cambios de personajes, stages y combates quedan pendientes hasta que pulses **Guardar**. La música propia de un stage, el color y las frases de un personaje, las instalaciones, las importaciones y las vistas previas se escriben al confirmarlas. Si tienes el juego abierto, reinícialo para ver los cambios.
 
 ### Personajes
 
 ![Pestaña Personajes](docs/personajes.png)
 
 - Arrastra un personaje **al centro** de otro para juntarlos en un slot, o **a un borde** para ponerlo antes o después.
-- A la derecha configuras el que elijas. Con Ctrl o Mayús eliges varios.
+- A la derecha configuras el que elijas. Con Ctrl o Mayús eliges varios. Pasa el ratón por la **ⓘ** de cada campo para ver qué hace.
+- **Order de rival** y **Order en Supervivencia** solo admiten números. Con 0 no saldrá nunca de rival, y te avisa también si ningún combate usa ese número.
+- **Stage** abre una galería con buscador. **Sin asignar** deja solo los stages que no tiene puestos ningún otro personaje.
+- **Copiar a sus variantes…** pasa los stages y la música del primero de un slot, el principal, a los demás. Eliges a cuáles y qué se copia.
+- **Color en el menú** enseña al personaje en todos sus colores para elegir con cuál sale en la pantalla de selección. Es también el primero que usa como rival.
+- **Frases de victoria** sirve para cambiar, añadir y quitar lo que dice al ganar, o crearlas si no tiene. Algunos personajes eligen la frase por su número desde su código: en ese caso te avisa, porque las añadidas pueden no salir.
+- Estas tres opciones solo aparecen cuando se pueden usar. Copiar necesita un slot con más de un personaje, y el color, que tenga varios. El color y las frases no se pueden tocar si el personaje está dentro de un `.zip`.
 - Abajo salen los personajes que están en `chars` pero no en el juego. Márcalos y pulsa **Añadir marcados**.
 
 ### Instalar desde archivo
@@ -76,7 +83,7 @@ Instalar solo copia los archivos: después aparecen marcados en la lista de abaj
 
 - Cambia entre **Imágenes** y **Lista** arriba a la izquierda. En las dos puedes arrastrar.
 - **Generar vistas previas…** crea la imagen de los stages que no la tienen. Las ves antes de guardarlas, y luego salen también en el juego.
-- El botón **Música del stage**, a la derecha, abre la lista de canciones. Busca por texto, escucha con doble clic y elige con Intro. Arriba salen las que nadie usa todavía.
+- El botón **Música**, a la derecha, abre la lista de canciones. Busca por texto, escucha con doble clic y elige con Intro. Arriba salen las que nadie usa todavía.
 
 ### Música
 
@@ -115,6 +122,8 @@ Instalar solo copia los archivos: después aparecen marcados en la lista de abaj
 |---|---|
 | `data/select.def` | Al pulsar Guardar. Conserva tus comentarios. |
 | El `.def` de un stage | Al ponerle o quitarle música. |
+| El `.def` de un personaje | Al elegir su color en el menú (`pal.defaults`). |
+| El `.cns` de un personaje | Al guardar sus frases de victoria (`[Quotes]`). |
 | El `.sff` de un stage | Al generar su vista previa. |
 | `chars/`, `stages/`, `sound/` | Al instalar o importar. Solo añade archivos, nunca pisa los que hay. Al borrar, pasan a `gestor_copias`. |
 | El nombre de una canción | Al usar **Arreglar nombre…** |

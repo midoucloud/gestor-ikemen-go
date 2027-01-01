@@ -41,12 +41,14 @@ print(len(g.chars_disco), len(g.stages_disco), len(g.canciones))
 | select.def | `SelectDef`, `Entrada`, `Slot`, `Opcion` | Edits the roster without altering untouched lines |
 | | `reparto`, `orders_que_salen`, `combates` | Works out which matches the game will really play |
 | .sff images | `sprite_png`, `_sff1`, `_sff2` | Sprites to PNG |
+| character colours | `leer_act`, `sprite_con_color`, `pose` | Palettes, and sprites painted with them as the game does |
+| victory quotes | `leer_frases`, `escribir_frases` | The `[Quotes]` section of a `.cns` |
 | stage previews | `componer`, `anadir_sprite` | Draws a stage and stores the picture in its `.sff` |
 | songs | `es_audio`, `mismas_canciones`, `pausar_propia` | Real audio check, duplicates, extra music fix |
 | archives | `descomprimir`, `extraer` | `.zip`, `.7z`, `.rar` |
 | disk | `Gestor` | The only code that writes to the game folder |
 | song playback | `Reproductor` | Windows' MFPlay through ctypes |
-| window | `ventana`, `CAMPOS` | The whole interface |
+| window | `ventana`, `CAMPOS`, `LISTAS` | The whole interface |
 
 Inside `ventana`:
 
@@ -55,7 +57,8 @@ Inside `ventana`:
 | `Sonido` | Playback bar shared by every tab |
 | `Lista` | Tickable list of what is not in the game yet |
 | `Formulario` | Settings of the selected entries, built from `CAMPOS` |
-| `Galeria` | Dialog with stage pictures to tick |
+| `ayuda`, `numerico`, `sin_rueda` | The (i) with its text, the digits-only box, and protection from the mouse wheel |
+| `Galeria` | Dialog with pictures to tick: stages, or the colours of a character |
 | `Iconos` | Loads images little by little; base of `Parrilla`, `Tarjetas` and `Grupos` |
 | `Parrilla` | Character grid and stage cards, with drag and drop |
 | `Tarjetas` | Stage cards of the Music tab |
@@ -68,6 +71,10 @@ Inside `ventana`:
 
 **A field is edited.** `Formulario.cambio` checks the value and calls `Entrada.poner`. Only the model in memory changes. `actualizar_pie` enables **Save** because `SelectDef.sucio` is now true.
 
+**A menu colour or a quote is changed.** `Formulario.elegir_color` and `Formulario.editar_frases` call `Gestor.poner_color` and `Gestor.guardar_frases`, which write the character's files at once. `Formulario._de_sus_archivos` hides their rows when `Gestor.colores` or `Gestor.frases` return `None`.
+
+**Stages and music are copied to variants.** `Formulario.copiar_a_variantes` takes the first entry of each slot on screen as the main one. It works out every value before changing anything, and it stays pending until **Save**.
+
 **Save is clicked.** `Gestor.guardar_select` refuses if the file has changed on disk. Otherwise it backs up the original and writes the new one, together with the stages that `_ajustar_propias` has to modify.
 
 **A stage's own music is set.** `musica_en_def` calls `Gestor.poner_musica`, which writes the stage's `.def` at once, without waiting for **Save**. The song comes from `poner` in the Music tab, which then selects the next stage if the filter hides this one, or from the `elegir_cancion` dialog opened by `Formulario`.
@@ -78,7 +85,7 @@ Inside `ventana`:
 
 **Something is deleted.** `borrar_del_disco` shows `Gestor.borrables`, asks twice and calls `Gestor.borrar`. That one checks everything again, moves the files to `gestor_copias/<date>/borrado` and removes every mention of them, as a single change. `_usos_archivos` and `_usuarios_canciones` know who needs each file.
 
-**Something is a duplicate.** Files are compared by content, never by name. `mismas_canciones` groups songs with the same sound, ignoring .mp3 tags. `Gestor._personaje_igual` and `Gestor._stage_igual` look for an installed twin of a package; for stages, the name, music and preview may differ. They only add a note and remove the tick. `borrar_repetidas` shows `Gestor.repetidas` and calls `Gestor.borrar` with the songs to use instead.
+**Something is a duplicate.** Files are compared by content, never by name. `mismas_canciones` groups songs with the same sound, ignoring .mp3 tags. `Gestor._personaje_igual` and `Gestor._stage_igual` look for an installed twin of a package; for stages, the name, music and preview may differ, and for characters, the colour and quotes (`sin_ajustes`). They only add a note and remove the tick. `borrar_repetidas` shows `Gestor.repetidas` and calls `Gestor.borrar` with the songs to use instead.
 
 **Undo is clicked.** `Gestor.deshacer` reads the newest `info.json` in `gestor_copias` without a `deshecho` mark. If any file has changed since, it stops before touching anything.
 
@@ -86,8 +93,11 @@ Inside `ventana`:
 
 | To… | Change |
 |---|---|
-| Add a field to a form | Add `(key, label, type)` to `CAMPOS`, and the label to `EN`. Reading, writing and saving already work. |
-| Add a field type | The widget in `Formulario.__init__`, the check in `valido`, and, if it is not shown as written, `Formulario._leer` and `Formulario.cambio` |
+| Add a field to a form | Add `(key, label, help, type)` to `CAMPOS`, and both texts to `EN`. Reading, writing and saving already work. |
+| Add a field type | The widget in `Formulario._campo`, the check in `valido`, and, if it is not shown as written, `Formulario._leer` and `Formulario.cambio` |
+| Add a field that picks from a fixed list | Its values and texts in `LISTAS`, and use that name as the type |
+| Change the notes next to the order fields | `Formulario.anotar` |
+| Change which sprite shows a colour | `Gestor.imagen_color` |
 | Add or change a text | Write it in Spanish inside `tr("…")` and add it to `EN`, with the same number of `{}` |
 | Add a language | `IDIOMAS`, and make `tr` choose among dictionaries; today it only knows `EN` |
 | Support another audio format | `AUDIO`, and its signature in `es_audio` |
@@ -129,6 +139,12 @@ Found by testing with the real game, and the reason for some code that may look 
 - A stage whose `bgmusic` is empty plays without music and without errors.
 - If a stage has its own `[Music]` lines, even empty, they are drawn by lot against the extra music. `pausar_propia` comments them out.
 - Colour 0 of a palette is transparent, so previews never use it.
+- The colour on the select screen is the first number of `pal.defaults` that exists. As an opponent, a character uses the first one that is not taken.
+- `pal.defaults` is read up to the first space after a number, so it is written without spaces.
+- `.act` files store their 256 colours backwards.
+- A palette only recolours the sprites that share the main one. Many big portraits have their own and never change.
+- `[Quotes]` is only read from the file in `cns`, not from the `st` ones. A section in the game's language, such as `[en.Quotes]`, wins. Anything after a semicolon is lost.
+- Without a number from the character's code, the victory screen picks one of its quotes at random.
 
 ## Names in Spanish
 
