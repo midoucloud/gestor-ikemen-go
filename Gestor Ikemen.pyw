@@ -102,6 +102,8 @@ def tr(s, *datos):
 
 
 EN = {
+    "Marcados ({})": "Ticked ({})",
+    "No hay ningún stage marcado: saldrá cualquiera.": "No stage is ticked: any of them can come up.",
     "El gestor guarda los últimos {} cambios, y ahora hay {} más. ¿Borrar las copias más antiguas?\n\nEsos "
     "cambios ya no se podrán deshacer, y lo que borraste del juego en ellos no se podrá recuperar.\n\nSi "
     "dices que no, se guardan todos. Puedes cambiarlo en la pestaña Copias de seguridad.":
@@ -6810,10 +6812,12 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             pie.pack(side="bottom", fill="x")
             cuenta = ttk.Label(pie)
             cuenta.pack(side="left")
+            rotulo_marcados = tk.StringVar(d)
 
             def contar():
-                """Show how many stages are ticked."""
+                """Show how many stages are ticked, here and on the button that shows only those."""
                 n = sum(gal.marcas.values())
+                rotulo_marcados.set(tr("Marcados ({})", n))
                 cuenta.config(text=tr("Ninguno: saldrá cualquiera") if not n else tr("1 marcado") if n == 1 else
                               tr("{} marcados", n))
             gal = Galeria(d, [n for _, n in todos], contar)
@@ -6837,9 +6841,13 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 def puesto(i):  # those not in the game go last
                     """Return the stage's place in the game; those not in it go last."""
                     return puestos.get(norm(todos[i][0]), len(puestos)) if orden.get() == "stages" else 0
-                quedan = [i for i, (r, n) in enumerate(todos) if coincide(busca.get(), n, mostrar(r))
-                          and (cuales.get() == "todos" or norm(r) not in de_otros)]
-                gal.ordenar(sorted(quedan, key=lambda i: (puesto(i), por_nombre(i))))
+                # One unticked while only the ticked are shown stays until the next click here, in case it was a mistake
+                ver = {"marcados": lambda i: gal.marcas[i], "libres": lambda i: norm(todos[i][0]) not in de_otros}.get(
+                    cuales.get(), lambda i: True)
+                quedan = [i for i, (r, n) in enumerate(todos) if coincide(busca.get(), n, mostrar(r)) and ver(i)]
+                ninguno = cuales.get() == "marcados" and not any(gal.marcas.values())
+                gal.ordenar(sorted(quedan, key=lambda i: (puesto(i), por_nombre(i))),
+                            tr("No hay ningún stage marcado: saldrá cualquiera.") if ninguno else None)
                 if recordar:
                     intentar(lambda: guardar_ajuste("orden_rival", orden.get()))
             orden = tk.StringVar(d, leer_ajustes(g.raiz).get("orden_rival"))
@@ -6850,9 +6858,11 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             libres = sum(norm(r) not in de_otros for r, _ in todos)
             cuales = tk.StringVar(d, "todos")
             ttk.Label(barra, text=tr("Ver:")).pack(side="left", padx=(0, px(4)))
-            for v, rotulo in (("todos", tr("Todos ({})", len(todos))), ("libres", tr("Sin asignar ({})", libres))):
-                ttk.Radiobutton(barra, text=rotulo, value=v, variable=cuales, style="Toolbutton",
-                                command=lambda: ordenar()).pack(side="left", padx=(0, px(4)))
+            for v, rotulo in (("todos", tr("Todos ({})", len(todos))), ("marcados", rotulo_marcados),
+                              ("libres", tr("Sin asignar ({})", libres))):
+                ttk.Radiobutton(barra, value=v, variable=cuales, style="Toolbutton", command=lambda: ordenar(),
+                                **{"textvariable" if rotulo is rotulo_marcados else "text": rotulo}).pack(
+                    side="left", padx=(0, px(4)))
             ayuda(barra, tr("Sin asignar: los que no tiene puestos ningún otro personaje del juego.")).pack(side="left")
             ttk.Label(barra, text=tr("Ordenar:")).pack(side="left", padx=(px(16), px(4)))
             for v, rotulo in (("nombre", tr("Por nombre")), ("stages", tr("Como en Stages"))):
@@ -6949,10 +6959,10 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             self.c.create_image((x0 + x1) // 2, (y0 + y1) // 2, image=im, tags=f"g{i}",
                                 state="normal" if i in self.vistos else "hidden")
 
-        def ordenar(self, orden):
+        def ordenar(self, orden, vacio=None):
             """Rearrange the cells; 'orden' lists the indices as they should be seen.
 
-            Those left out are hidden, but they keep their tick.
+            Those left out are hidden, but they keep their tick. 'vacio' is what to say if there are none.
             """
             self.vistos = set(orden)
             for i in range(len(self.nombres)):
@@ -6966,8 +6976,8 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             self.c.yview_moveto(0)
             self.c.delete("nada")
             if not orden:
-                self.c.create_text(px(16), px(16), anchor="nw", fill="white", text=tr("Ningún stage coincide."),
-                                   tags="nada")
+                self.c.create_text(px(16), px(16), anchor="nw", fill="white", tags="nada",
+                                   text=vacio or tr("Ningún stage coincide."))
 
         def ver(self, i):
             """Scroll to a cell."""

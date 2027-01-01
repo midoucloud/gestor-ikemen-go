@@ -74,7 +74,7 @@ Los cambios de personajes, stages y combates quedan pendientes hasta que pulses 
 - Arrastra un personaje **al centro** de otro para juntarlos en un slot, o **a un borde** para ponerlo antes o después.
 - A la derecha configuras el que elijas. Con Ctrl o Mayús eliges varios. Pasa el ratón por la **ⓘ** de cada campo para ver qué hace.
 - **Order de rival** y **Order en Supervivencia** solo admiten números. Con 0 no saldrá nunca de rival, y te avisa también si ningún combate usa ese número.
-- **Stage** abre una galería con buscador. **Sin asignar** deja solo los stages que no tiene puestos ningún otro personaje.
+- **Stage** abre una galería con buscador. **Marcados** deja solo los stages elegidos para ese personaje; si desmarcas uno ahí, sigue a la vista hasta que vuelvas a pulsar el botón. **Sin asignar** deja solo los stages que no tiene puestos ningún otro personaje.
 - **Copiar a sus variantes…** pasa los stages y la música del primero de un slot, el principal, a los demás. Eliges a cuáles y qué se copia.
 - **Color en el menú** enseña al personaje en todos sus colores para elegir con cuál sale en la pantalla de selección. Es también el primero que usa como rival.
 - **Frases de victoria** sirve para cambiar, añadir y quitar lo que dice al ganar, o crearlas si no tiene. Algunos personajes eligen la frase por su número desde su código: en ese caso te avisa, porque las añadidas pueden no salir.

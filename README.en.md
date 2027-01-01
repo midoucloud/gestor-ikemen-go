@@ -76,7 +76,7 @@ Changes to characters, stages and fights stay pending until you click **Save**. 
 - Drag a character onto **the centre** of another to group them in a slot, or onto **an edge** to place it before or after.
 - Set up the selected character on the right. Use Ctrl or Shift to select several. Hover over the **ⓘ** of a field to see what it does.
 - **Opponent order** and **Order in Survival** only take numbers. With 0 it will never be an opponent, and it also tells you if no fight uses that number.
-- **Stage** opens a gallery with a search box. **Unassigned** leaves only the stages that no other character has.
+- **Stage** opens a gallery with a search box. **Ticked** leaves only the stages chosen for that character; if you untick one there, it stays in view until you click the button again. **Unassigned** leaves only the stages that no other character has.
 - **Copy to its variants…** gives the stages and music of the first character in a slot, the main one, to the others. You choose which ones and what gets copied.
 - **Menu colour** shows the character in all its colours, to choose the one it has on the select screen. It is also the first one it uses as an opponent.
 - **Victory quotes** lets you change, add and remove what it says when it wins, or create them if it has none. Some characters pick the quote by number in their code: it tells you so, because added ones may never show.

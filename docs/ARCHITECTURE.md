@@ -94,7 +94,7 @@ Inside `ventana`:
 
 **A stage's own music is set.** `musica_en_def` calls `Gestor.poner_musica`, which writes the stage's `.def` at once, without waiting for **Save**. The song comes from `poner` in the Music tab, which then selects the next stage if the filter hides this one, or from the `elegir_cancion` dialog opened by `Formulario`. Both functions take a list of stages: the form passes every stage on screen (`Formulario.rutas`, a whole slot if that is what is selected), and they are saved as one change. `_con_cancion` prepares each file first, so nothing is written if one of them fails.
 
-**Something is typed in a search box.** `buscador` calls the function that redraws its list, and that one keeps what `coincide` accepts. In the Music tab, `datos["todos"]` has every stage and `datos["stages"]` only those on screen. `Galeria.ordenar` hides the rest, which keep their tick.
+**Something is typed in a search box.** `buscador` calls the function that redraws its list, and that one keeps what `coincide` accepts. In the Music tab, `datos["todos"]` has every stage and `datos["stages"]` only those on screen. `Galeria.ordenar` hides the rest, which keep their tick. The stage picker, `Formulario.elegir_stages`, also hides by the **Show** buttons (all, ticked, unassigned); ticking doesn't hide anything until `ordenar` runs again, so that a mistaken click can be put right.
 
 **A package is installed.** `extraer` unpacks it into a temporary folder, `Gestor.analizar` describes its contents, the user chooses, and `Gestor.instalar` copies. Then it is ticked in `Lista`, but not added to the game.
 
@@ -194,6 +194,7 @@ Then `quitar` gets the files of the program that the new version doesn't have: e
 | Change the backup limits offered, or how many the space limit always keeps | `Copias.TOTALES`, `Copias.LIMITES` and `MINIMO_COPIAS` |
 | Change how many changes are kept by default | `TOTAL_COPIAS`, which must be one of `Copias.TOTALES` |
 | Change which language it starts in | `idioma_sistema` |
+| Change which stages can be shown when choosing one for a character | `ordenar`, in `Formulario.elegir_stages` |
 | Change which files always go with the program | `MOTOR` |
 | Change what is shown about a plugin | `Gestor.plugins` and `Plugins.ver` |
 | Change which code a plugin is warned about | `peligros` |
