@@ -15,10 +15,12 @@ Una ventana sencilla para organizar tu [Ikemen GO](https://github.com/ikemen-eng
 - **Música:** escuchar las canciones, asignarlas a cada stage, importarlas y arreglar los nombres que el juego no puede leer.
 - **Combates:** decidir cuántos combates hay de cada `order`, quién está en cada uno y quién no sale nunca.
 - **Screenpacks:** instalarlos, verlos dibujados, cambiar de uno a otro y recolocar a los personajes que no quepan.
+- **Plugins:** instalar y desinstalar los módulos que añaden cosas al juego.
 - **Borrar:** personajes, stages, canciones y screenpacks, con doble confirmación y vuelta atrás.
 - **Deshacer:** antes de cada cambio se guarda una copia del original, y puedes volver a cualquier punto anterior.
 - **Versión del juego:** pasar a una versión de Ikemen GO más nueva o más antigua sin perder lo tuyo, y volver a la que tenías.
-- **Idioma:** español o inglés.
+- **Abrir el juego:** con el botón **Abrir Ikemen**, a la vista en todas las pestañas.
+- **Idioma:** español o inglés. De entrada sale en español si tu Windows está en español, y en inglés si está en cualquier otro idioma. Se cambia abajo a la izquierda, y el gestor recuerda el que elijas.
 
 ## Requisitos
 
@@ -60,6 +62,8 @@ python "Gestor Ikemen.pyw" "C:\ruta\a\Ikemen GO"
 ## Cómo se usa
 
 Los cambios de personajes, stages y combates quedan pendientes hasta que pulses **Guardar**. La música propia de un stage, el color y las frases de un personaje, las instalaciones, las importaciones y las vistas previas se escriben al confirmarlas. Si tienes el juego abierto, reinícialo para ver los cambios.
+
+**Abrir Ikemen**, abajo a la derecha, arranca el juego sin salir del gestor. Si hay cambios sin guardar, te ofrece guardarlos antes, y si el juego ya está abierto, te avisa. Puedes cerrar el gestor y el juego sigue abierto.
 
 ### Personajes
 
@@ -128,6 +132,20 @@ Todos los screenpacks usan tus mismos personajes, stages y opciones. Al elegir u
 - **Huecos:** algunos screenpacks dejan casillas vacías a propósito, porque encima van los retratos grandes. El gestor las busca en la lista de ejemplo que trae el screenpack y, al usarlo, hace que tus personajes las salten. Tu lista de personajes no cambia, así que los huecos no pasan de un screenpack a otro. Si ya lo estabas usando, pulsa **Colocar personajes…**.
 - El gestor recuerda cómo tenías colocados a los personajes en cada screenpack y te ofrece recuperarlo al volver.
 
+### Plugins
+
+Los plugins, que Ikemen GO llama módulos, añaden cosas al juego: efectos, estadísticas, modos nuevos… Van en `external/mods` y el juego los carga solo al abrirse.
+
+![Plugins](docs/plugins.png)
+
+- **Instalar desde archivo…** acepta `.zip`, `.7z` y `.rar`. Coloca cada plugin en la carpeta que espera su código, aunque la descarga se llame de otra forma, y nunca pisa nada de lo que ya tienes.
+- **Instrucciones del autor:** si el plugin las trae, se ven a la derecha. Algunos piden pasos que el gestor no hace por ti, como añadir una línea al menú del screenpack.
+- **config.ini:** el gestor te dice si el código del plugin ya añade lo que necesita. En ese caso no hay que tocar nada, aunque lo pidan las instrucciones.
+- **Desinstalar…** quita su carpeta, los ajustes que haya guardado en `save` y lo que el juego haya apuntado de él en `config.ini`. Si lo borras a mano y queda apuntado ahí, los combates no arrancan. Pide confirmación dos veces y se puede deshacer.
+- No deja quitar un plugin que usan `select.def`, un screenpack, un personaje u otro plugin. El juego tiene que estar cerrado.
+- **Seguridad:** un plugin es un programa. Instala solo los de sitios de los que te fíes. El gestor avisa de los que pueden ejecutar otros programas o borrar archivos, pero no es un antivirus.
+- Al cambiar de versión del juego los plugins se quedan, aunque alguno puede dejar de funcionar.
+
 ### Copias de seguridad
 
 Cada vez que guardas, instalas, importas o borras algo, el gestor guarda lo que había antes. La pestaña enseña todos esos cambios, del más nuevo al más antiguo, y la línea azul marca cómo está el juego ahora.
@@ -137,7 +155,7 @@ Cada vez que guardas, instalas, importas o borras algo, el gestor guarda lo que 
 - **Volver a antes de este cambio…** deja el juego como estaba justo antes del cambio elegido. Se deshacen ese y todos los posteriores, y antes te los enseña. También vale el doble clic.
 - **Rehacer hasta este cambio…** hace el camino contrario. Los cambios deshechos quedan por encima de la línea azul y se pueden rehacer hasta que hagas otro cambio nuevo.
 - Si uno de los archivos se ha modificado después con otro programa, el gestor te dice en qué cambio está el problema y no toca nada.
-- **Cambios** es el total de copias que se guardan, y **Espacio máximo**, lo que pueden ocupar. Al guardar algo que se pase, se borran solas las más antiguas. El límite de espacio conserva siempre los últimos 20 cambios; el total no. Si no eliges ninguno, no se borra nada.
+- **Cambios** es el total de copias que se guardan, y **Espacio máximo**, lo que pueden ocupar. Al guardar algo que se pase, se borran solas las más antiguas. El límite de espacio conserva siempre los últimos 20 cambios; el total no. De entrada se guardan los últimos 20 cambios, sin límite de espacio. Mientras no hayas elegido un total, el gestor pregunta una vez antes de borrar las que pasen de 20; si dices que no, pasa a guardar **Todos**.
 - **Borrar esta y las anteriores** y **Borrar las ya deshechas** las quitan a mano, con doble confirmación. Lo borrado de ahí no se recupera.
 
 ### Versión del juego
@@ -198,7 +216,7 @@ Para cambiar de versión de Ikemen GO, tanto a una más nueva como a una más an
 | Archivo | Cuándo |
 |---|---|
 | `data/select.def` | Al pulsar Guardar. Conserva tus comentarios. |
-| `save/config.ini` | Al cambiar de screenpack, solo la línea `Motif`. Al deshacer un cambio de versión, vuelve el que había. |
+| `save/config.ini` | Al cambiar de screenpack, solo la línea `Motif`. Al quitar un plugin, lo que lo nombra en `[Common]`. Al deshacer un cambio de versión, vuelve el que había. |
 | `Ikemen_GO.exe`, `lib/`, `external/`, `data/`, `font/` y lo demás que trae el juego | Al cambiar de versión. Lo que has modificado tú se queda, salvo que lo marques. |
 | El `system.def` de un screenpack | Al usarlo, para que lea tu `select.def` y salte los huecos de los retratos, y al cambiar su parrilla o su música. |
 | El `.def` de un stage | Al ponerle o quitarle música. |
@@ -207,6 +225,7 @@ Para cambiar de versión de Ikemen GO, tanto a una más nueva como a una más an
 | El `.sff` de un stage | Al generar su vista previa. |
 | `chars/`, `stages/`, `sound/`, `data/` | Al instalar o importar. Solo añade archivos, nunca pisa los que hay. Al borrar, pasan a `gestor_copias`. |
 | El nombre de una canción | Al usar **Arreglar nombre…** |
+| `external/mods/` | Al instalar o desinstalar plugins. |
 | `gestor_copias/` | Copias de seguridad para deshacer, y lo borrado. |
 | `gestor_versiones/` | Las versiones del juego guardadas y lo que ha respondido GitHub, para no preguntarlo dos veces. |
 | `gestor_ajustes.json` | Idioma, volumen, vistas elegidas, total y límite de las copias, y cómo estaban los personajes y la parrilla en cada screenpack. |

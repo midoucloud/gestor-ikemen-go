@@ -55,9 +55,12 @@ PANTALLAS_MUSICA = {"title.bgm": "Portada y menú", "select.bgm": "Selección de
                     "results.bgm": "Resultados", "hiscore.bgm": "Récords",
                     "option.bgm": "Opciones", "replay.bgm": "Repeticiones"}
 MINIMO_COPIAS = 20  # the space limit never deletes the backups of the last changes
+TOTAL_COPIAS = 20  # how many changes are kept if the user hasn't chosen
 # Files that are never copied from a downloaded screenpack: programs and scripts
 PROGRAMAS = {".exe", ".dll", ".bat", ".com", ".scr", ".msi", ".ps1", ".vbs", ".js", ".lua", ".lnk", ".reg", ".url"}
 MARCA = ";desactivado: "
+PLUGINS = "external/mods"  # the game loads every .lua in here, except those whose name starts with "-"
+COMUNES = "comunes.json"  # in a backup folder: what was taken out of config.ini along with some plugins
 GRUPO = ";gestor: "  # the lines of a slot of stages, for the versions of the game that don't have them
 # ---- versions of the game
 PROYECTO = "ikemen-engine/Ikemen-GO"
@@ -77,7 +80,15 @@ MODOS = {"arcade": [6, 1, 1], "team": [4, 1, 1], "timeattack": [6, 1, 1], "survi
 # shown in Spanish.
 
 IDIOMAS = {"es": "Español", "en": "English"}
+ESPANOL_WIN = 0x0a  # Windows' number for Spanish; the other bits of a language id are the country
 idioma = "es"
+
+
+def idioma_sistema():
+    """Return the language used until the user chooses one: 'es' if Windows is shown in Spanish, 'en' otherwise."""
+    if sys.platform != "win32":
+        return "en"
+    return "es" if ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3ff == ESPANOL_WIN else "en"
 
 
 def tr(s, *datos):
@@ -91,6 +102,66 @@ def tr(s, *datos):
 
 
 EN = {
+    "El gestor guarda los últimos {} cambios, y ahora hay {} más. ¿Borrar las copias más antiguas?\n\nEsos "
+    "cambios ya no se podrán deshacer, y lo que borraste del juego en ellos no se podrá recuperar.\n\nSi "
+    "dices que no, se guardan todos. Puedes cambiarlo en la pestaña Copias de seguridad.":
+        "The app keeps the last {} changes, and there are {} more now. Delete the oldest backups?\n\nThose "
+        "changes can no longer be undone, and what you deleted from the game in them can't be recovered.\n\nIf "
+        "you say no, all of them are kept. You can change it in the Backups tab.",
+    "ya hay otro con ese nombre: desinstálalo antes": "there is another one with that name: uninstall it first",
+    "usa {}: puede tocar otras cosas de tu ordenador": "it uses {}: it can reach other things in your computer",
+    "usa {}: puede tocar otras cosas de tu ordenador.": "it uses {}: it can reach other things in your computer.",
+    "Ese plugin ya no está.": "That plugin is no longer there.",
+    "«{}» hace falta para {}, así que no lo quito.": "“{}” is needed by {}, so it stays.",
+    "Desinstalar {}": "Uninstall {}",
+    "Los plugins (o módulos) añaden cosas al juego: efectos, estadísticas, modos… El juego los carga solo al "
+    "abrirse. Son programas, así que instala solo los que vengan de un sitio del que te fíes.":
+        "Plugins (or modules) add things to the game: effects, statistics, modes… The game loads them by itself when "
+        "it opens. They are programs, so only install those from a place you trust.",
+    "Desinstalar…": "Uninstall…",
+    "Desinstalar": "Uninstall",
+    "Instrucciones del autor": "Author's instructions",
+    "se carga con el juego": "loaded with the game",
+    "el juego lo carga solo al abrirse.": "the game loads it by itself when it opens.",
+    "apagado": "off",
+    "apagado: el juego no carga los archivos que empiezan por un guion ({}).":
+        "off: the game doesn't load files that start with a dash ({}).",
+    "no se carga": "not loaded",
+    "no trae ningún .lua, así que el juego no lo carga.": "it has no .lua, so the game doesn't load it.",
+    "Elegidos": "Selected",
+    "no tienes ninguno instalado.": "you have none installed.",
+    "su código no usa {}. Mira si las instrucciones piden apuntarlo en save/config.ini.":
+        "its code doesn't use {}. Check whether the instructions ask to write it in save/config.ini.",
+    "no hay que tocarlo: lo que necesita lo añade su propio código.":
+        "no need to touch it: its own code adds what it needs.",
+    "Ajustes": "Settings",
+    "los guarda en {}.": "it keeps them in {}.",
+    "Instalar plugin": "Install plugin",
+    "No hay ningún plugin dentro (un .lua para external/mods).":
+        "There is no plugin inside (a .lua for external/mods).",
+    "Cada uno se copia a external/mods. Nunca se pisa nada de lo que ya tienes.":
+        "Each one is copied to external/mods. Nothing you already have is ever overwritten.",
+    "Instalado. Abre el juego para verlo.": "Installed. Open the game to see it.",
+    "¿Desinstalar {}?\n\nSe quita su carpeta, lo que haya guardado en save y lo que el juego haya apuntado de él en "
+    "config.ini.":
+        "Uninstall {}?\n\nIts folder is removed, along with what it has kept in save and what the game has written "
+        "about it in config.ini.",
+    "Última comprobación: {} dejará de funcionar en el juego.\n\n¿Seguro?":
+        "Last check: {} will stop working in the game.\n\nAre you sure?",
+    "Desinstalado: {}. Con «Deshacer último cambio» lo recuperas.":
+        "Uninstalled: {}. “Undo last change” brings it back.",
+    "se quedan, pero alguno puede no funcionar en otra versión.":
+        "they stay, but some may not work in another version.",
+    "Plugins": "Plugins",
+    "Abrir Ikemen": "Open Ikemen",
+    "No encuentro Ikemen_GO.exe en la carpeta del juego.": "Can't find Ikemen_GO.exe in the game folder.",
+    "Windows no deja abrir el juego: {}": "Windows won't open the game: {}",
+    "Hay cambios sin guardar, y el juego no los verá.\n\n¿Guardarlos antes de abrirlo?":
+        "There are unsaved changes, and the game won't see them.\n\nSave them before opening it?",
+    "El juego ya está abierto. Para ver los cambios, ciérralo y ábrelo de nuevo.\n\n¿Abrir otra ventana de todas "
+    "formas?":
+        "The game is already open. To see the changes, close it and open it again.\n\nOpen another window anyway?",
+    "Abriendo el juego… Puede tardar unos segundos.": "Opening the game… It may take a few seconds.",
     "GitHub no admite más consultas por ahora. Prueba dentro de una hora.":
         "GitHub won't take more questions for now. Try again in an hour.",
     "GitHub ha respondido con un error ({}).": "GitHub answered with an error ({}).",
@@ -2570,6 +2641,35 @@ def iguales(a, b):
     return a.stat().st_size == b.stat().st_size and a.read_bytes() == b.read_bytes()
 
 
+# ---------------------------------------------------------------- plugins
+# The game calls them modules: Lua code, with or without states (.zss) and pictures. Each one is a folder in
+# external/mods, or a loose .lua there.
+
+def rutas_plugin(t):
+    """Return the paths inside external/mods that a text names, normalised and without that folder."""
+    hay = re.findall(r"""external[/\\]+mods[/\\]+([^"'<>|:*?,;()\[\]\r\n]+)""", t, re.I)
+    return [norm(x) for x in hay + re.findall(r"external\.mods\.(\w+)", t, re.I)]
+
+
+def leer_codigo(archivos):
+    """Return the text of the files of a plugin that can name others: code and settings."""
+    return "\n".join(texto(p.read_bytes()) for p in archivos if p.suffix.lower() in (
+        ".lua", ".zss", ".cns", ".st", ".def", ".ini", ".json"))
+
+
+def peligros(codigo):
+    """Return the orders in some Lua code that can reach other things in the computer."""
+    return sorted({re.sub(r"\s", "", x) for x in re.findall(
+        r"\b(?:os\s*\.\s*(?:execute|remove|rename)|io\s*\.\s*popen|package\s*\.\s*loadlib)\b", codigo)})
+
+
+def leeme(archivos):
+    """Return the file with the author's instructions, or None."""
+    notas = [p for p in archivos if p.suffix.lower() in (".txt", ".md")]
+    return next((p for p in notas if re.search(r"read.?me|l[eé]+me|instru|install", p.stem, re.I)),
+                notas[0] if len(notas) == 1 else None)
+
+
 # ---------------------------------------------------------------- versions of the game
 # The releases, and which files are the original ones, are asked to GitHub. Nothing about the user is sent.
 
@@ -3996,6 +4096,8 @@ class Gestor:
         """Delete the folders left empty by some installed files that are no longer there."""
         for x in lista:
             for c in list(Path(x["archivo"]).parents)[:-2]:
+                if c.as_posix() == PLUGINS:
+                    break
                 try:
                     (self.raiz / c).rmdir()
                 except OSError:
@@ -4361,6 +4463,201 @@ class Gestor:
             self._mover([(b, a) for a, b in pares])
             raise
 
+    # ---- plugins
+    # When the game saves an address of its network menu, it also writes in config.ini the states of the plugins that
+    # are loaded, and then no fight starts if one of those files is missing. So taking a plugin away, be it
+    # uninstalling it or undoing its installation, always cleans config.ini too.
+
+    def plugins(self):
+        """Return the installed plugins, as dicts.
+
+        They have 'nombre', 'ruta', 'rutas' (what has to be moved to uninstall it), 'ajustes' (the files it has made in
+        save/), 'archivos', 'bytes', 'lua' (its .lua), 'carga' (those the game loads), 'sueltos' (states that its code
+        doesn't mention), 'comunes' (the keys of config.ini that name it), 'peligros' and 'leeme'.
+        """
+        base, extras, res = self.raiz / PLUGINS, leer_ajustes(self.raiz).get("plugins", {}), []
+        hay = sorted(base.iterdir(), key=lambda p: p.name.lower()) if base.is_dir() else []
+        for p in hay:
+            if p.is_dir():
+                nombre, rutas, archivos = p.name, [p], [a for a in sorted(p.rglob("*")) if a.is_file()]
+            elif p.suffix.lower() == ".lua":
+                nombre = p.stem.lstrip("-")
+                rutas = archivos = [a for a in hay if a.is_file() and a.stem.lstrip("-+").lower() == nombre.lower()]
+            else:
+                continue
+            lua, codigo = [a for a in archivos if a.suffix.lower() == ".lua"], leer_codigo(archivos)
+            suyos = {plano(nombre), *(plano(a.stem.lstrip("-")) for a in lua)}
+            ajustes = {f"save/{x}" for x in re.findall(r"save[/\\]+([\w .-]+\.\w+)", codigo)
+                       if plano(Path(x).stem) in suyos and (self.raiz / "save" / x).is_file()}
+            mencionados = leer_codigo([a for a in archivos if a.suffix.lower() not in (".zss", ".cns", ".st")]).lower()
+            rutas = [self.rel(a) for a in rutas]
+            res.append({
+                "nombre": nombre, "ruta": self.rel(p), "ajustes": sorted(ajustes), "archivos": archivos, "lua": lua,
+                "rutas": rutas + [x for x in extras.get(self.rel(p), []) if (self.raiz / x).is_file()],
+                "bytes": sum(a.stat().st_size for a in archivos),
+                "carga": [a for a in lua if not a.name.startswith("-")],
+                "sueltos": [a.name for a in archivos if a.suffix.lower() in (".zss", ".cns", ".st")
+                            and a.name.lower() not in mencionados],
+                "comunes": list(self._comunes(rutas)), "peligros": peligros(codigo), "leeme": leeme(archivos)})
+        return res
+
+    def usos_plugin(self, x, quitados=()):
+        """Return who else names a plugin: select.def, screenpacks, characters and plugins not in 'quitados'."""
+        suyos = {n for r in x["rutas"] if norm(r).startswith(PLUGINS) for n in (Path(norm(r)).name, Path(norm(r)).stem)}
+
+        def nombra(t):
+            """Tell whether a text names it, leaving out the comments of .def files."""
+            return any(n.split("/")[0] in suyos for n in rutas_plugin(t))
+        sin_notas = lambda p: "\n".join(map(sin_comentario, texto(p.read_bytes()).splitlines()))
+        res = ["select.def"] if nombra(sin_notas(self.select)) else []
+        res += [tr("el screenpack {}", p.parent.name) for p in sorted((self.raiz / "data").glob("**/system.def"))
+                if nombra(sin_notas(p))]
+        res += [titulo(d, ruta) for grupo in self.chars_disco for ruta, d in grupo
+                if nombra("\n".join(v for s in d.values() for v in s.values()))]
+        return res + [y["nombre"] for y in self.plugins() if y["ruta"] not in (x["ruta"], *quitados)
+                      and nombra(leer_codigo(y["archivos"]))]
+
+    def _comunes(self, rutas):
+        """Return the keys of [Common] in config.ini that name files of some plugins: {key: [before, without them]}."""
+        suyas = [norm(x) for x in rutas if norm(x).startswith(PLUGINS + "/")]
+        res = {}
+        for k, v in (self._leer(self.raiz / "save" / "config.ini").get("common", {}) if suyas else {}).items():
+            partes = [x.strip() for x in v.split(",")]
+            quedan = [x for x in partes if not any(f"{norm(x)}/".startswith(s + "/") for s in suyas)]
+            if len(quedan) < len(partes):
+                res[k] = [v, ", ".join(quedan)]
+        return res
+
+    def _quitar_comunes(self, copia, rutas):
+        """Return [(config.ini, contents without some plugins)], noting down in the backup what is taken out."""
+        config, comunes = self.raiz / "save" / "config.ini", self._comunes(rutas)
+        if not comunes:
+            (copia / COMUNES).unlink(missing_ok=True)
+            return []
+        (copia / COMUNES).write_text(json.dumps(comunes), encoding="utf-8")
+        return [(config, poner_claves(config.read_bytes(), "common", {k: v[1] for k, v in comunes.items()}))]
+
+    def _devolver_comunes(self, copia):
+        """Return [(config.ini, contents with what _quitar_comunes() took out)], keeping later changes."""
+        config = self.raiz / "save" / "config.ini"
+        if not (copia / COMUNES).is_file() or not config.is_file():
+            return []
+        hay, nuevos = self._leer(config).get("common", {}), {}
+        for k, (antes, despues) in json.loads((copia / COMUNES).read_text(encoding="utf-8")).items():
+            v = hay.get(k, "")
+            estan, quedaron = ([x.strip() for x in y.split(",") if x.strip()] for y in (v, despues))
+            nuevos[k] = antes if v == despues else ", ".join(estan + [
+                x.strip() for x in antes.split(",") if x.strip() not in estan + quedaron])
+        return [(config, poner_claves(config.read_bytes(), "common", nuevos))]
+
+    def analizar_plugins(self, carpetas):
+        """Return the plugins in extracted folders, and where each file would go."""
+        res, tomados = [], set()
+        for c in carpetas:
+            archivos = {p.relative_to(c).as_posix(): p for p in sorted(c.rglob("*"))
+                        if p.is_file() and p.suffix.lower() not in NO_COPIAR}
+            dentro = {ruta: m for ruta in archivos if (m := re.match(r"(?i)(.*?/|)external/mods/(.+)", ruta))}
+            grupos, extras = {}, {}
+            if any(ruta.lower().endswith(".lua") for ruta in dentro):
+                for ruta, m in dentro.items():  # it comes with the folders of the game
+                    nombre = m[2].split("/")[0] if "/" in m[2] else Path(m[2]).stem.lstrip("-+")
+                    grupos.setdefault(nombre, {})[f"{PLUGINS}/{m[2]}"] = archivos[ruta]
+                for ruta, p in archivos.items():
+                    for base in {m[1] for m in dentro.values()}:
+                        suya = ruta[len(base):] if ruta.startswith(base) else ""
+                        if re.match(r"(?i)(data|font|sound|chars|stages)/.", suya):
+                            extras[suya] = p
+            else:
+                defs = [(p.parent, leer_def(p.read_bytes())) for p in archivos.values() if p.suffix.lower() == ".def"]
+                # The code of characters, screenpacks and the game itself is not a plugin
+                ajenas = {d for d, x in defs if es_personaje(x) or x.get("files", {}).get("select")}
+                carpetas_l = {p.parent for ruta, p in archivos.items() if p.suffix.lower() == ".lua"
+                              and "external/script/" not in "/" + ruta.lower()
+                              and not ajenas & {p.parent, *p.parent.parents}}
+                for d in sorted(carpetas_l):
+                    if not carpetas_l & set(d.parents):
+                        nombre, suyos = self._carpeta_plugin(c, d, [p for p in archivos.values() if d in p.parents])
+                        for p in archivos.values():  # instructions beside its folder
+                            if d != c and p.parent in d.parents and p == leeme([p]) and nombre:
+                                suyos.setdefault(f"{PLUGINS}/{nombre}/{p.name}", p)
+                        grupos[nombre or d.name] = suyos
+            grupos = {n: x for n, x in grupos.items() if any(k.lower().endswith(".lua") for k in x)}
+            for nombre, copiar in grupos.items():
+                res.append(self._paquete_plugin(nombre, copiar, extras if len(grupos) == 1 else {}, tomados))
+        return res
+
+    def _carpeta_plugin(self, c, d, suyos):
+        """Return (folder name, {destination: file}) for a plugin that comes alone in a folder.
+
+        Its code has its own path written in it, so that name wins over that of the downloaded folder. The name is None
+        if it expects to be loose in external/mods.
+        """
+        dentro = {norm(p.relative_to(d).as_posix()): p for p in suyos}
+        rutas = rutas_plugin(leer_codigo(suyos))
+        nombres = [x.split("/")[0] for x in rutas if "/" in x and x.split("/", 1)[1] in dentro]
+        if not nombres and any(x in dentro for x in rutas):
+            return None, {f"{PLUGINS}/{p.relative_to(d).as_posix()}": p for p in suyos}
+        lua = next(p for p in suyos if p.suffix.lower() == ".lua")
+        nombre = max(nombres, key=nombres.count) if nombres else lua.stem if d == c else d.name
+        nombre = limpiar_nombre(nombre) or "plugin"
+        if norm(nombre) == norm(d.name):
+            nombre = d.name  # with its capitals
+        return nombre, {f"{PLUGINS}/{nombre}/{p.relative_to(d).as_posix()}": p for p in suyos}
+
+    def _paquete_plugin(self, nombre, copiar, extras, tomados):
+        """Describe a downloaded plugin: notes and files to copy. 'extras' are its files outside external/mods."""
+        ruta = next((f"{PLUGINS}/{nombre}" for x in copiar if x.startswith(f"{PLUGINS}/{nombre}/")),
+                    next(x for x in copiar if x.lower().endswith(".lua")))
+        todos, codigo = {**copiar, **extras}, leer_codigo(list(copiar.values()))
+        destinos = {norm(x) for x in copiar}
+        faltan = [x for x in dict.fromkeys(rutas_plugin(codigo)) if re.search(r"\.\w{2,4}$", x)
+                  and f"{PLUGINS}/{x}" not in destinos and not (self.raiz / PLUGINS / x).exists()]
+        puede, nota = True, ""
+        if all((self.raiz / x).is_file() and iguales(self.raiz / x, p) for x, p in todos.items()):
+            puede, nota = False, tr("ya lo tienes")
+        elif (self.raiz / ruta).exists() or norm(ruta) in tomados:
+            puede, nota = False, tr("ya hay otro con ese nombre: desinstálalo antes")
+        elif peligros(codigo):
+            nota = tr("usa {}: puede tocar otras cosas de tu ordenador", ", ".join(peligros(codigo)))
+        elif faltan:
+            nota = tr("falta {}", ", ".join(faltan[:3]))
+        tomados.add(norm(ruta))
+        return {"nombre": nombre, "ruta": ruta, "copiar": todos, "extras": list(extras), "nota": nota, "posible": puede,
+                "marcar": not nota, "bytes": sum(p.stat().st_size for p in todos.values())}
+
+    def instalar_plugins(self, xs):
+        """Copy some of the plugins of analizar_plugins(), remembering their files outside external/mods."""
+        self.instalar({k: p for x in xs for k, p in x["copiar"].items()},
+                      tr("Instalar {}", ", ".join(x["nombre"] for x in xs)))
+        extras = {x["ruta"]: x["extras"] for x in xs if x["extras"]}
+        if extras:
+            ajustes = leer_ajustes(self.raiz)
+            ajustes["plugins"] = {**ajustes.get("plugins", {}), **extras}
+            self._escribir(self.raiz / AJUSTES, json.dumps(ajustes).encode())
+
+    def desinstalar_plugins(self, rutas):
+        """Move plugins to a new backup folder, with the settings they made and their lines in config.ini."""
+        self._comprobar_cerrado()  # it would write them in config.ini again
+        xs = [x for x in self.plugins() if x["ruta"] in rutas]
+        if len(xs) < len(rutas):
+            raise ErrorGestor(tr("Ese plugin ya no está."))
+        for x in xs:
+            usos = self.usos_plugin(x, rutas)
+            if usos:
+                raise ErrorGestor(tr("«{}» hace falta para {}, así que no lo quito.", x["nombre"], ", ".join(usos)))
+        mueve = list(dict.fromkeys(y for x in xs for y in x["rutas"] + x["ajustes"]))
+        copia = self.raiz / COPIAS / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        copia.mkdir(parents=True)
+        try:
+            (copia / "info.json").write_text(json.dumps({
+                "cambio": tr("Desinstalar {}", ", ".join(x["nombre"] for x in xs)), "varios": [], "borrados": mueve},
+                ensure_ascii=False, indent=1), encoding="utf-8")
+            self._aplicar([(self.raiz / y, copia / BORRADO / y) for y in mueve], self._quitar_comunes(copia, mueve))
+        except OSError as e:  # everything is back in its place
+            shutil.rmtree(copia, ignore_errors=True)
+            raise ErrorGestor(tr("No se puede borrar {}: otro programa lo está usando. Cierra el juego y prueba otra "
+                                 "vez.", Path(e.filename or mueve[0]).name)) from None
+
     # ---- versions of the game
     # What belongs to the program (MOTOR) is always replaced. The rest of what the game brings is changed only if the
     # user has left it as it came; otherwise it stays, and its whole part of the game with it. The versions that are
@@ -4626,6 +4923,18 @@ class Gestor:
     def _suma(ruta):
         """Return the SHA-256 of a file, or None if it doesn't exist."""
         return hashlib.sha256(ruta.read_bytes()).hexdigest() if ruta.is_file() else None
+
+    def abrir_juego(self):
+        """Start the game, as double-clicking Ikemen_GO.exe does. It stays open if the manager is closed."""
+        exe = self.raiz / "Ikemen_GO.exe"
+        if not exe.is_file():
+            raise ErrorGestor(tr("No encuentro Ikemen_GO.exe en la carpeta del juego."))
+        try:  # it is kept because Python complains about forgotten programs
+            self.juego = subprocess.Popen([str(exe)], cwd=self.raiz, stdin=subprocess.DEVNULL,
+                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError as e:
+            raise ErrorGestor(tr("Windows no deja abrir el juego: {}", (e.strerror or str(e)).replace(
+                "%1", exe.name))) from None
 
     def _comprobar_cerrado(self):
         """Raise ErrorGestor if the game is open: Windows doesn't let anyone write on a running program."""
@@ -5271,10 +5580,16 @@ class Gestor:
             return datos["cambio"]
         if "nuevos" in datos:
             hay = [x for x in datos["nuevos"] if (self.raiz / x["archivo"]).exists()]
+            de_plugins = [x["archivo"] for x in hay if x["archivo"].startswith(PLUGINS + "/")]
+            if de_plugins:
+                self._comprobar_cerrado()
             for x in hay:
+                if x["archivo"] in de_plugins:
+                    continue  # they may keep their settings in their own folder
                 if hashlib.sha256((self.raiz / x["archivo"]).read_bytes()).hexdigest() != x["sha"]:
                     raise ErrorGestor(tr("{} ha cambiado desde que se instaló, así que no lo quito.", x["archivo"]))
-            self._mover([(self.raiz / x["archivo"], copia / BORRADO / x["archivo"]) for x in hay])
+            self._aplicar([(self.raiz / x["archivo"], copia / BORRADO / x["archivo"]) for x in hay],
+                          self._quitar_comunes(copia, de_plugins))
             self._quitar_vacias(hay)
             (copia / "deshecho").write_text("1")
             return datos["cambio"]
@@ -5304,7 +5619,7 @@ class Gestor:
         escritos = [(self.raiz / x["archivo"], (copia / x["copia"]).read_bytes()) for x in lista]
         if motif:  # only that line: the game itself rewrites the rest of the file
             escritos.append((config, poner_claves(config.read_bytes(), "config", {"motif": motif["antes"]})))
-        self._aplicar(vuelven, escritos)
+        self._aplicar(vuelven, escritos + self._devolver_comunes(copia))
         (copia / "deshecho").write_text("1")
         return datos["cambio"]
 
@@ -5344,6 +5659,8 @@ class Gestor:
         escritos = [(self.raiz / x["archivo"], (copia / f"despues{i}").read_bytes()) for i, x in enumerate(lista)]
         if motif:
             escritos.append((config, poner_claves(config.read_bytes(), "config", {"motif": motif["despues"]})))
+        escritos += self._devolver_comunes(copia) if "nuevos" in datos else self._quitar_comunes(
+            copia, datos.get("borrados", []))
         self._aplicar(van, escritos)
         (copia / "deshecho").unlink()
         for i in range(len(lista)):  # they are only needed while it is undone
@@ -5560,7 +5877,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
 
     if g is None:
         idioma = leer_ajustes(raiz).get("idioma")
-        idioma = idioma if idioma in IDIOMAS else "es"
+        idioma = idioma if idioma in IDIOMAS else idioma_sistema()
     listas = {k: {v: tr(t) for v, t in d.items()} for k, d in LISTAS.items()}
     root = tk.Tk()
     root.title(tr("Gestor Ikemen GO"))
@@ -9006,12 +9323,182 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
     fichas.add(fs, text=tr("Screenpacks"))
     packs = Packs(fs)
 
+    # ---- Plugins tab: install and uninstall the modules of external/mods
+
+    class Plugins:
+        """The installed plugins, what each one brings and its author's instructions."""
+
+        ANCHO = px(440)
+
+        def __init__(self, padre):
+            """Build the table, the details and the buttons."""
+            self.hay = []
+            ttk.Label(padre, wraplength=px(1120), justify="left", text=tr(
+                "Los plugins (o módulos) añaden cosas al juego: efectos, estadísticas, modos… El juego los carga solo "
+                "al abrirse. Son programas, así que instala solo los que vengan de un sitio del que te fíes.")).pack(
+                anchor="w", pady=(0, px(8)))
+            pie_p = ttk.Frame(padre)
+            pie_p.pack(side="bottom", fill="x", pady=(px(8), 0))
+            self.b_quitar = ttk.Button(pie_p, text=tr("Desinstalar…"), command=self.desinstalar)
+            self.b_quitar.pack(side="left")
+            ttk.Button(pie_p, text=tr("Instalar desde archivo…"), command=self.instalar).pack(side="right")
+            derecha = ttk.Frame(padre, width=self.ANCHO)
+            derecha.pack(side="right", fill="y", padx=(px(10), 0))
+            derecha.pack_propagate(False)
+            self.detalle = ttk.Frame(derecha)
+            self.detalle.pack(anchor="w", fill="x")
+            self.l_notas = ttk.Label(derecha, text=tr("Instrucciones del autor") + ":", font=("Segoe UI", 9, "bold"))
+            self.notas = tk.Text(derecha, wrap="word", font=("Segoe UI", 9), relief="flat", bg=root.cget("bg"),
+                                 state="disabled", cursor="arrow")
+            m, self.t = tabla(padre, [("n", tr("Nombre"), 240, True), ("e", tr("Estado"), 240, True),
+                                      ("o", tr("Ocupa"), 80, False)])
+            m.pack(side="left", fill="both", expand=True)
+            self.t.bind("<<TreeviewSelect>>", lambda e: self.ver())
+            self.t.bind("<Delete>", lambda e: self.desinstalar())
+
+        def elegidos(self):
+            """Return the selected plugins."""
+            return [x for x in self.hay if x["ruta"] in self.t.selection()]
+
+        def pintar(self):
+            """Read external/mods again and fill the table, keeping the selection."""
+            antes, self.hay = self.t.selection(), g.plugins()
+            self.t.delete(*self.t.get_children())
+            for x in self.hay:
+                self.t.insert("", "end", iid=x["ruta"], tags=() if x["carga"] else ("gris",), values=(
+                    x["nombre"], self.estado(x)[0], tamano(x["bytes"])))
+            quedan = [r for r in antes if self.t.exists(r)]
+            if self.hay:
+                self.t.selection_set(quedan or self.hay[0]["ruta"])
+            self.ver()
+
+        @staticmethod
+        def estado(x):
+            """Return whether the game loads a plugin, in a few words and explained."""
+            if x["carga"]:
+                return tr("se carga con el juego"), tr("el juego lo carga solo al abrirse.")
+            if x["lua"]:
+                return tr("apagado"), tr("apagado: el juego no carga los archivos que empiezan por un guion ({}).",
+                                         x["lua"][0].name)
+            return tr("no se carga"), tr("no trae ningún .lua, así que el juego no lo carga.")
+
+        def ver(self):
+            """Show what the selected plugin is, or how many are selected."""
+            xs = self.elegidos()
+            self.b_quitar.state(["!disabled" if xs else "disabled"])
+            self.l_notas.pack_forget()
+            self.notas.pack_forget()
+            if len(xs) != 1:
+                poner_datos(self.detalle, [(tr("Elegidos"), str(len(xs)))] if xs else [
+                    (tr("Plugins"), tr("no tienes ninguno instalado."))], self.ANCHO - px(125))
+                return
+            x = xs[0]
+            filas = [(tr("Nombre"), x["nombre"]), (tr("Estado"), self.estado(x)[1]), (tr("Carpeta"), x["ruta"]),
+                     (tr("Archivos"), ", ".join(a.name for a in x["archivos"][:6]) + (
+                         "…" if len(x["archivos"]) > 6 else ""))]
+            if x["sueltos"]:
+                filas.append((tr("Ojo"), tr("su código no usa {}. Mira si las instrucciones piden apuntarlo en "
+                                            "save/config.ini.", ", ".join(x["sueltos"]))))
+            elif x["carga"]:
+                filas.append(("config.ini", tr("no hay que tocarlo: lo que necesita lo añade su propio código.")))
+            if x["ajustes"]:
+                filas.append((tr("Ajustes"), tr("los guarda en {}.", ", ".join(x["ajustes"]))))
+            if x["peligros"]:
+                filas.append((tr("Ojo"), tr("usa {}: puede tocar otras cosas de tu ordenador.",
+                                            ", ".join(x["peligros"]))))
+            poner_datos(self.detalle, filas, self.ANCHO - px(125))
+            if x["leeme"]:
+                self.notas.config(state="normal")
+                self.notas.delete("1.0", "end")
+                self.notas.insert("1.0", texto(x["leeme"].read_bytes()).strip())
+                self.notas.config(state="disabled")
+                self.l_notas.pack(anchor="w", pady=(px(10), px(4)))
+                self.notas.pack(fill="both", expand=True)
+
+        def instalar(self):
+            """Install plugins from .zip, .7z or .rar files."""
+            rotulo = tr("Instalar plugin")
+            rutas = filedialog.askopenfilenames(parent=root, title=tr("Elige los archivos comprimidos"),
+                                                filetypes=[(tr("Comprimidos"), "*.zip *.7z *.rar")])
+            if not rutas:
+                return
+            hechos = []
+            with tempfile.TemporaryDirectory(prefix="gestor_", ignore_cleanup_errors=True) as tmp:
+                bien, items = esperando(tr("Abriendo los archivos…"), lambda: g.analizar_plugins(extraer(
+                    [Path(x) for x in rutas], Path(tmp), lambda p: p.suffix.lower() == ".lua")))
+                if not bien:
+                    return
+                if not items:
+                    messagebox.showinfo(rotulo, tr("No hay ningún plugin dentro (un .lua para external/mods)."))
+                    return
+
+                def aceptar(elegidos):
+                    """Copy the chosen plugins and return whether it worked."""
+                    suyos = [items[i] for i in elegidos]
+                    bien, _ = esperando(tr("Instalando…"), lambda: g.instalar_plugins(suyos))
+                    hechos.extend(suyos if bien else [])
+                    return bien
+                elegir_de_lista(rotulo, tr("Cada uno se copia a external/mods. "
+                                           "Nunca se pisa nada de lo que ya tienes."),
+                                [("n", tr("Nombre"), 200, True), ("a", tr("Archivos"), 75, False),
+                                 ("t", tr("Ocupa"), 75, False), ("d", tr("Se copiará a"), 260, True),
+                                 ("o", tr("Nota"), 340, True)],
+                                [((x["nombre"], len(x["copiar"]), tamano(x["bytes"]), x["ruta"], x["nota"]),
+                                  x["marcar"], x["posible"]) for x in items], tr("Instalar"), aceptar)
+            if hechos:
+                refrescar(tr("Instalado. Abre el juego para verlo."))
+                self.t.selection_set([x["ruta"] for x in hechos])
+
+        def desinstalar(self):
+            """Uninstall the selected plugins after asking twice."""
+            xs, rotulo = self.elegidos(), tr("Desinstalar")
+            if not xs:
+                return
+            nombres = ", ".join(x["nombre"] for x in xs)
+            if messagebox.askyesno(rotulo, tr("¿Desinstalar {}?\n\nSe quita su carpeta, lo que haya guardado en save y "
+                                              "lo que el juego haya apuntado de él en config.ini.", nombres),
+                                   icon="warning", default="no") and messagebox.askyesno(rotulo, tr(
+                                       "Última comprobación: {} dejará de funcionar en el juego.\n\n¿Seguro?", nombres),
+                                       icon="warning", default="no") \
+                    and intentar(lambda: g.desinstalar_plugins([x["ruta"] for x in xs])):
+                refrescar(tr("Desinstalado: {}. Con «Deshacer último cambio» lo recuperas.", nombres))
+
+    fg = ttk.Frame(fichas, padding=px(12))
+    fichas.add(fg, text=tr("Plugins"))
+    plugins_v = Plugins(fg)
+
     # ---- "Backups" tab: how many are kept, and going back to any of them
 
-    def podar():
-        """Apply the limits for backups that the user has set."""
+    def leer_limites():
+        """Return (how many changes to keep, MB they can take up); 0 means no limit."""
         a = leer_ajustes(g.raiz)
-        cuantas, limite = (max(0, entero(str(a.get(k, 0))) or 0) for k in ("total_copias", "limite_copias"))
+        return tuple(max(0, entero(str(a.get(k, d))) or 0) for k, d in (("total_copias", TOTAL_COPIAS),
+                                                                       ("limite_copias", 0)))
+
+    def estrenar_total():
+        """Ask, only once, before the default total deletes anything; the answer becomes the user's choice."""
+        sobran = sum(not x["rehacible"] for x in g.copias()) - TOTAL_COPIAS
+        if sobran > 0 and "total_copias" not in leer_ajustes(g.raiz):
+            si = messagebox.askyesno(tr("Copias de seguridad"), tr(
+                "El gestor guarda los últimos {} cambios, y ahora hay {} más. ¿Borrar las copias más antiguas?\n\nEsos "
+                "cambios ya no se podrán deshacer, y lo que borraste del juego en ellos no se podrá recuperar.\n\nSi "
+                "dices que no, se guardan todos. Puedes cambiarlo en la pestaña Copias de seguridad.",
+                TOTAL_COPIAS, sobran), icon="warning", default="no")
+            if intentar(lambda: guardar_ajuste("total_copias", TOTAL_COPIAS if si else 0)):
+                podar()
+                actualizar_pie()
+        preguntando.clear()
+
+    preguntando = []  # the question of estrenar_total that is waiting or on screen, so that there is never another
+
+    def podar():
+        """Apply the limits for backups, or ask first if the user hasn't chosen and something would be deleted."""
+        cuantas, limite = leer_limites()
+        if "total_copias" not in leer_ajustes(g.raiz) and \
+                sum(not x["rehacible"] for x in g.copias()) > TOTAL_COPIAS:
+            if not preguntando:
+                preguntando.append(root.after(200, estrenar_total))
+            cuantas = 0
         try:
             return g.podar_copias(limite * 1024 ** 2, cuantas) if cuantas or limite else 0
         except (ErrorGestor, OSError):  # a file in use; it will be tried again next time
@@ -9072,7 +9559,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
 
         def pintar(self):
             """Read the backups again, keeping the selection."""
-            antes, self.hay, ajustes = self.t.selection(), g.copias(), leer_ajustes(g.raiz)
+            antes, self.hay = self.t.selection(), g.copias()
             self.t.delete(*self.t.get_children())
             puesto = sum(x["rehacible"] for x in self.hay)
             for i, x in enumerate([*self.hay, None]):
@@ -9087,8 +9574,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 self.t.selection_set(antes[0])
             self.resumen.config(text=tr("Ahora hay {} y ocupan {}.", len(self.hay),
                                         tamano(sum(x["bytes"] for x in self.hay))))
-            for (k, c), opciones in zip(self.combos.items(), (self.TOTALES, self.LIMITES)):
-                v = ajustes.get(k, 0)
+            for (k, c), opciones, v in zip(self.combos.items(), (self.TOTALES, self.LIMITES), leer_limites()):
                 c.current(list(opciones).index(v) if v in opciones else 0)
             self.botones()
 
@@ -9383,6 +9869,8 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 res.append((tr("Contenido de serie"), tr("se actualizan {} archivos que tienes como vinieron.",
                                                          len(plan["poner"]) - del_motor)))
             res.append((tr("No se toca"), tr("tus personajes, stages, música, ajustes y los demás screenpacks.")))
+            if g.plugins():
+                res.append((tr("Plugins"), tr("se quedan, pero alguno puede no funcionar en otra versión.")))
             if plan["slots"]:
                 vieja = tr("select.def se adapta, porque {} los escribe de otra forma. Los stages agrupados saldrán "
                            "sueltos en el juego; el gestor guarda los grupos para cuando vuelvas.", nombre_version(x))
@@ -9418,6 +9906,8 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         """Refresh the tab that has just been opened."""
         if fichas.select() == str(fs):
             packs.pintar()
+        if fichas.select() == str(fg):
+            plugins_v.pintar()
         if fichas.select() == str(fc):
             copias_v.pintar()
         if fichas.select() == str(fv):
@@ -9442,6 +9932,8 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             visto[0] = ultimo
             podar()
         b_deshacer.state(["!disabled" if not sucio and ultimo else "disabled"])
+        if fichas.select() == str(fg):
+            plugins_v.pintar()
         if fichas.select() == str(fv):
             versiones_v.pintar()
         if fichas.select() == str(fc):
@@ -9495,6 +9987,24 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 and intentar(g.deshacer):
             refrescar(tr("Deshecho: {}", d['cambio']))
 
+    def abrir():
+        """Open the game, offering to save first, because it only reads the files when it starts."""
+        rotulo = tr("Abrir Ikemen")
+        if g.modelo.sucio():
+            r = messagebox.askyesnocancel(rotulo, tr("Hay cambios sin guardar, y el juego no los verá.\n\n"
+                                                     "¿Guardarlos antes de abrirlo?"))
+            if r is None or r and not guardar():
+                return
+        try:
+            g._comprobar_cerrado()
+        except ErrorGestor:
+            if not messagebox.askyesno(rotulo, tr("El juego ya está abierto. Para ver los cambios, ciérralo y ábrelo "
+                                                  "de nuevo.\n\n¿Abrir otra ventana de todas formas?"), default="no"):
+                return
+        sonido.parar()
+        if intentar(g.abrir_juego):
+            estado.set(tr("Abriendo el juego… Puede tardar unos segundos."))
+
     def cerrar():
         """Close the window, offering to save pending changes."""
         if g.modelo.sucio():
@@ -9533,6 +10043,10 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
     c_idioma.bind("<<ComboboxSelected>>", cambiar_idioma)
     c_idioma.bind("<MouseWheel>", lambda e: "break")
 
+    # Coloured, so that it stands out from the rest; ttk buttons can't have another background on Windows
+    tk.Button(pie_general, text="▶ " + tr("Abrir Ikemen"), command=abrir, font=("Segoe UI", 9, "bold"), bg="#0078d7",
+              fg="white", activebackground="#005a9e", activeforeground="white", relief="flat", padx=px(10),
+              cursor="hand2").pack(side="right", padx=(px(12), 0))
     b_guardar = ttk.Button(pie_general, text=tr("Guardar"), command=guardar)
     b_guardar.pack(side="right")
     b_descartar = ttk.Button(pie_general, text=tr("Descartar"), command=descartar)

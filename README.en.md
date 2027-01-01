@@ -17,10 +17,12 @@ A simple window to organise your [Ikemen GO](https://github.com/ikemen-engine/Ik
 - **Music:** listen to songs, assign them to stages, import them, and fix names the game can't read.
 - **Fights:** choose how many fights each `order` gets, who is in each one, and who never appears.
 - **Screenpacks:** install them, see them drawn, switch between them, and place the characters that don't fit.
+- **Plugins:** install and uninstall the modules that add things to the game.
 - **Delete:** characters, stages, songs and screenpacks, with two confirmations and a way back.
 - **Undo:** the original is backed up before every change, and you can go back to any earlier point.
 - **Game version:** move to a newer or older version of Ikemen GO without losing what is yours, and go back to the one you had.
-- **Language:** Spanish or English.
+- **Open the game:** with the **Open Ikemen** button, in sight on every tab.
+- **Language:** Spanish or English. It starts in Spanish if your Windows is in Spanish, and in English if it is in any other language. You can change it at the bottom left, and the app remembers your choice.
 
 ## Requirements
 
@@ -62,6 +64,8 @@ python "Gestor Ikemen.pyw" "C:\path\to\Ikemen GO"
 ## How to use it
 
 Changes to characters, stages and fights stay pending until you click **Save**. A stage's own music, a character's colour and quotes, installs, imports and previews are written when you confirm them. If the game is open, restart it to see the changes.
+
+**Open Ikemen**, at the bottom right, starts the game without leaving the app. If there are unsaved changes it offers to save them first, and if the game is already open it tells you. You can close the app and the game stays open.
 
 ### Characters
 
@@ -130,6 +134,20 @@ All screenpacks use the same characters, stages and options. Select one to see i
 - **Gaps:** some screenpacks leave cells empty on purpose, because the big portraits go on top. The app finds them in the sample list that comes with the screenpack and, when you use it, makes your characters skip them. Your character list doesn't change, so gaps don't carry over from one screenpack to another. If you were already using it, click **Place characters…**.
 - The app remembers how your characters were placed in each screenpack, and offers to bring that back when you return to it.
 
+### Plugins
+
+Plugins, which Ikemen GO calls modules, add things to the game: effects, statistics, new modes… They go in `external/mods` and the game loads them by itself when it opens.
+
+![Plugins](docs/en/plugins.png)
+
+- **Install from file…** takes `.zip`, `.7z` and `.rar`. Each plugin goes to the folder its code expects, even if the download has another name, and nothing you already have is ever overwritten.
+- **Author's instructions:** if the plugin has them, they are shown on the right. Some ask for steps the app doesn't do for you, such as adding a line to the screenpack's menu.
+- **config.ini:** the app tells you whether the plugin's own code already adds what it needs. If so, there is nothing to edit, even if the instructions ask for it.
+- **Uninstall…** removes its folder, the settings it has kept in `save` and what the game has written about it in `config.ini`. If you delete it by hand and it is still named there, fights don't start. It asks twice and can be undone.
+- A plugin used by `select.def`, a screenpack, a character or another plugin can't be removed. The game must be closed.
+- **Safety:** a plugin is a program. Only install those from places you trust. The app warns about those that can run other programs or delete files, but it is not an antivirus.
+- Plugins stay when you change the version of the game, although some may stop working.
+
 ### Backups
 
 Every time you save, install, import or delete something, the app keeps what was there before. The tab shows all those changes, newest first, and the blue line marks how the game is now.
@@ -139,7 +157,7 @@ Every time you save, install, import or delete something, the app keeps what was
 - **Go back to before this change…** leaves the game as it was just before the selected change. That change and all the later ones are undone, and you see them first. Double-clicking works too.
 - **Redo up to this change…** goes the other way. Undone changes stay above the blue line, and can be redone until you make another change.
 - If another program has modified one of the files since, the app tells you which change has the problem and touches nothing.
-- **Changes** is how many backups are kept, and **Space limit** how much room they can take. When you save something that goes beyond that, the oldest ones are deleted on their own. The space limit always keeps the last 20 changes; the total doesn't. If you don't choose any, nothing is deleted.
+- **Changes** is how many backups are kept, and **Space limit** how much room they can take. When you save something that goes beyond that, the oldest ones are deleted on their own. The space limit always keeps the last 20 changes; the total doesn't. At first the last 20 changes are kept, with no space limit. Until you choose a total, the app asks once before deleting what goes beyond 20; if you say no, it switches to keeping **All of them**.
 - **Delete this and older ones** and **Delete those already undone** remove them by hand, asking twice. What you delete there can't be recovered.
 
 ### Game version
@@ -200,7 +218,7 @@ To change the version of Ikemen GO, to a newer or an older one.
 | File | When |
 |---|---|
 | `data/select.def` | When you click Save. Your comments are kept. |
-| `save/config.ini` | When you switch screenpack, only the `Motif` line. When you undo a version change, the one you had comes back. |
+| `save/config.ini` | When you switch screenpack, only the `Motif` line. When you remove a plugin, what names it in `[Common]`. When you undo a version change, the one you had comes back. |
 | `Ikemen_GO.exe`, `lib/`, `external/`, `data/`, `font/` and the rest of what comes with the game | When you change version. What you have modified stays, unless you tick it. |
 | A screenpack's `system.def` | When you use it, so that it reads your `select.def` and skips the gaps for the portraits, and when you change its grid or music. |
 | A stage's `.def` | When you set or remove its music. |
@@ -209,6 +227,7 @@ To change the version of Ikemen GO, to a newer or an older one.
 | A stage's `.sff` | When you generate its preview. |
 | `chars/`, `stages/`, `sound/`, `data/` | When you install or import. It only adds files and never overwrites existing ones. Deleting moves them to `gestor_copias`. |
 | A song's name | When you use **Fix name…** |
+| `external/mods/` | When you install or uninstall plugins. |
 | `gestor_copias/` | Backups used to undo, and deleted files. |
 | `gestor_versiones/` | The game versions kept on disk, and what GitHub has answered, so as not to ask twice. |
 | `gestor_ajustes.json` | Language, volume, chosen views, backup total and limit, and how the characters and the grid were in each screenpack. |

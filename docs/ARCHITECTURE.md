@@ -37,7 +37,7 @@ print(len(g.chars_disco), len(g.stages_disco), len(g.canciones))
 
 | Section | Main names | What it does |
 |---|---|---|
-| language | `tr`, `EN`, `IDIOMAS` | Spanish texts in the code, English in `EN` |
+| language | `tr`, `EN`, `IDIOMAS`, `idioma_sistema` | Spanish texts in the code, English in `EN`; until the user chooses, the language Windows is shown in decides |
 | reading .def files | `leer_def`, `texto`, `norm` | Parsing for display and comparison |
 | select.def | `SelectDef`, `Entrada`, `Slot`, `Opcion` | Edits the roster without altering untouched lines |
 | | `reparto`, `orders_que_salen`, `combates` | Works out which matches the game will really play |
@@ -49,6 +49,7 @@ print(len(g.chars_disco), len(g.stages_disco), len(g.canciones))
 | archives | `descomprimir`, `extraer` | `.zip`, `.7z`, `.rar`; `ErrorDanado` when one is broken |
 | screenpacks | `rejilla`, `huecos_de_lista`, `filas_vistas`, `poner_claves`, `parrilla_para` | The grid of a `system.def`, and changing single values |
 | | `leer_colocacion`, `poner_colocacion`, `agrupar_para` | Where each character is, and grouping them to fit |
+| plugins | `rutas_plugin`, `leer_codigo`, `peligros`, `leeme` | What the code of a plugin names, and what it can reach |
 | versions of the game | `versiones_publicadas`, `novedades`, `pedir`, `consultar` | The only code that uses the network |
 | | `version_de`, `slots_viejos`, `huellas`, `bloque` | What a program, a `main.lua` or a file says about its version |
 | disk | `Gestor` | The only code that writes to the game folder |
@@ -72,7 +73,8 @@ Inside `ventana`:
 | `Packs` | Screenpacks tab: the table, the details (`datos`) and the drawing |
 | `musica_del_pack` | Dialog with the music of each screen of a screenpack |
 | `cambiar_pack` | Dialog with the ways of placing the characters |
-| `Copias`, `podar` | Backups tab, and applying the total and the space limit |
+| `Plugins` | Plugins tab: the table, the details and the author's instructions |
+| `Copias`, `podar`, `leer_limites`, `estrenar_total` | Backups tab, applying the total and the space limit, and asking before the default total deletes anything |
 | `Versiones` | Game version tab: the table, what's new, and the dialog with what would change |
 | `esperando` | Runs slow work in a thread; with `progreso`, it shows how far it is and can be cancelled |
 
@@ -87,6 +89,8 @@ Inside `ventana`:
 **Stages and music are copied to variants.** `Formulario.copiar_a_variantes` takes the first entry of each slot on screen as the main one. It works out every value before changing anything, and it stays pending until **Save**.
 
 **Save is clicked.** `Gestor.guardar_select` refuses if the file has changed on disk. Otherwise it backs up the original and writes the new one, together with the stages that `_ajustar_propias` has to modify.
+
+**The game is opened.** `abrir`, in the bottom bar, offers to save, because the game only reads its files when it starts. It uses `Gestor._comprobar_cerrado` to know whether it is already open, and then asks before opening another one. `Gestor.abrir_juego` starts `Ikemen_GO.exe` from its own folder, as the game looks for its files there, and doesn't wait for it: it stays open when the manager is closed.
 
 **A stage's own music is set.** `musica_en_def` calls `Gestor.poner_musica`, which writes the stage's `.def` at once, without waiting for **Save**. The song comes from `poner` in the Music tab, which then selects the next stage if the filter hides this one, or from the `elegir_cancion` dialog opened by `Formulario`. Both functions take a list of stages: the form passes every stage on screen (`Formulario.rutas`, a whole slot if that is what is selected), and they are saved as one change. `_con_cancion` prepares each file first, so nothing is written if one of them fails.
 
@@ -104,7 +108,11 @@ Inside `ventana`:
 
 **A screenpack's music is changed.** `musica_del_pack` lists `Gestor.musica_pack` and calls `Gestor.poner_musica_pack`, which writes the `[Music]` section of that `system.def` at once. `_canciones_packs` makes those songs count as used, blocks deleting them, and lets `arreglar_cancion` update their name.
 
-**A backup is deleted.** `Gestor.borrar_copias` only accepts undone changes, or the oldest ones without gaps, because undo goes from last to first. Those that can be redone only go all together. `podar` runs from `actualizar_pie` whenever there is a new last change, and does nothing unless the user has set a limit. `Gestor.podar_copias` deletes the undone ones first and then the oldest; the total counts both, and never the ones that can be redone.
+**A plugin is installed.** `Gestor.analizar_plugins` looks for `.lua` files in the extracted folders. If the package comes with `external/mods`, everything below it is used, plus its files for `data`, `font`, `sound`, `chars` or `stages` (`extras`); `external/script` is never copied. If it is just a folder, `Gestor._carpeta_plugin` finds the name it must have, because plugins have their own path written in the code. Lua code beside a character or a screenpack is not a plugin. `Gestor.instalar_plugins` copies it like any other package and keeps the `extras` in the settings under `plugins`.
+
+**A plugin is uninstalled.** `Gestor.desinstalar_plugins` refuses if the game is open or `Gestor.usos_plugin` finds someone who names it. It moves to the backup its folder, its `extras` and the files it made in `save` (those its code names and that are called like it). `Gestor._quitar_comunes` takes its files out of `[Common]` in `config.ini` and notes them down in `comunes.json`, inside the backup; `Gestor._devolver_comunes` puts them back, keeping whatever has changed since. Undoing an installation does the same.
+
+**A backup is deleted.** `Gestor.borrar_copias` only accepts undone changes, or the oldest ones without gaps, because undo goes from last to first. Those that can be redone only go all together. `podar` runs from `actualizar_pie` whenever there is a new last change, with the limits of `leer_limites`: the user's, or `TOTAL_COPIAS` changes and no space limit. While `total_copias` is not in the settings, `podar` deletes nothing because of the total: `estrenar_total` asks once, and the answer is saved as the user's choice (20, or 0 to keep them all). `Gestor.podar_copias` deletes the undone ones first and then the oldest; the total counts both, and never the ones that can be redone.
 
 **Something is a duplicate.** Files are compared by content, never by name. `mismas_canciones` groups songs with the same sound, ignoring .mp3 tags. `Gestor._personaje_igual` and `Gestor._stage_igual` look for an installed twin of a package; for stages, the name, music and preview may differ, and for characters, the colour and quotes (`sin_ajustes`). They only add a note and remove the tick. `borrar_repetidas` shows `Gestor.repetidas` and calls `Gestor.borrar` with the songs to use instead.
 
@@ -180,10 +188,16 @@ Then `quitar` gets the files of the program that the new version doesn't have: e
 | Add a way of placing characters | `Gestor.opciones_pack` and `Gestor.usar_pack`, and its text in `cambiar_pack` |
 | Add a screen that can have music | `PANTALLAS_MUSICA`, and its name to `EN` |
 | Recognise another name used for gaps | `NOMBRE_HUECO` |
+| Open the game with other options | `Gestor.abrir_juego` |
 | Change what is shown about a screenpack | `Packs.datos` |
 | Change what is never copied from a download | `PROGRAMAS` |
 | Change the backup limits offered, or how many the space limit always keeps | `Copias.TOTALES`, `Copias.LIMITES` and `MINIMO_COPIAS` |
+| Change how many changes are kept by default | `TOTAL_COPIAS`, which must be one of `Copias.TOTALES` |
+| Change which language it starts in | `idioma_sistema` |
 | Change which files always go with the program | `MOTOR` |
+| Change what is shown about a plugin | `Gestor.plugins` and `Plugins.ver` |
+| Change which code a plugin is warned about | `peligros` |
+| Support another way of packing plugins | `Gestor.analizar_plugins` and `Gestor._carpeta_plugin` |
 | Change which files are replaced together | `bloque` |
 | Change what happens to each file | `Gestor.plan_version`, and the tables in this page and in both READMEs |
 | Change which changes are listed as new or fixed | `novedades` |
@@ -231,6 +245,8 @@ Found by testing with the real game, and the reason for some code that may look 
 - The program, `external/script` and the common files in `data` only work with those of the same version.
 - v1.0.0 reads slots as `slot = {`, needs `next` and `previous` to reach the characters after the first, and has no slots for stages. Later versions read `slot {`. Each one takes the other's as separate characters.
 - v1.0.0 rewrites `config.ini` when it starts: it changes the comments and adds two options of its own, but keeps the value of those it doesn't know.
+- Every `.lua` in `external/mods` is loaded when the game opens, at any depth, except those whose name starts with `-`.
+- A plugin adds its states to `Common.States` in memory. Saving the options leaves them out of `config.ini`, but saving an address in the network menu writes them there. If one of those files is missing later, the game opens but no fight starts.
 - Windows doesn't let anyone replace `Ikemen_GO.exe` while the game is open.
 
 ## Names in Spanish
