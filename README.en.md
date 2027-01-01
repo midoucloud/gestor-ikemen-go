@@ -72,7 +72,7 @@ Changes to characters, stages and fights stay pending until you click **Save**. 
 
 In Characters or Stages, click **Install from file…** and choose one or more archives. You'll see what they contain and where each item will go. Nothing you already have is ever overwritten.
 
-Installing only copies the files. They are then ticked in the bottom list, ready for you to add to the game.
+Installing only copies the files. They are then ticked in the bottom list, ready for you to add to the game. If you already have that character or stage in another folder or under another name, it tells you and leaves it unticked.
 
 ### Stages
 
@@ -88,7 +88,8 @@ Installing only copies the files. They are then ticked in the bottom list, ready
 - **Search** filters stages by name or file, and songs by name, folder or the stage that uses them. It ignores case and accents, and you can type several separate words: `kof96 boss`.
 - **Without music**, **With music** and **All** filter the stages. With **Without music**, setting a song moves on to the next stage, so you can set up several in a row.
 - The ▶ button on each card plays that stage's song. Double-clicking a song plays it too.
-- **Import songs…** takes loose songs or archives, and saves them in `sound` or in the subfolder you choose. Type a new name to create it. It remembers your last choice.
+- **Import songs…** takes loose songs or archives, and saves them in `sound` or in the subfolder you choose. Type a new name to create it. It remembers your last choice. If you already have that song elsewhere or under another name, it tells you and leaves it unticked.
+- **Find duplicates…** shows songs you have more than once, even if their names or mp3 tags differ. Tick the extra copies: the stages and characters that used them switch to the one that stays. It asks for the same double confirmation as deleting, and you can undo it.
 - Songs marked ⚠ have a comma, semicolon or hash in their name, which the game can't read. **Fix name…** renames the file and updates the stages that use it.
 - The **Won't play** group holds files the game can't play, such as a web page saved with an mp3 name.
 

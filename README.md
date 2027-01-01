@@ -70,7 +70,7 @@ Los cambios de personajes, stages y combates quedan pendientes hasta que pulses 
 
 En Personajes y en Stages, pulsa **Instalar desde archivo…** y elige uno o varios comprimidos. Verás qué traen y dónde se copiará cada cosa. Nunca se pisa nada de lo que ya tienes.
 
-Instalar solo copia los archivos: después aparecen marcados en la lista de abajo para que los añadas al juego.
+Instalar solo copia los archivos: después aparecen marcados en la lista de abajo para que los añadas al juego. Si ya tienes ese personaje o stage en otra carpeta o con otro nombre, te avisa y lo deja sin marcar.
 
 ### Stages
 
@@ -86,7 +86,8 @@ Instalar solo copia los archivos: después aparecen marcados en la lista de abaj
 - **Buscar** filtra los stages por nombre o archivo, y las canciones por nombre, carpeta o stage que las usa. No distingue mayúsculas ni tildes, y puedes escribir varias palabras sueltas: `kof96 boss`.
 - **Sin música**, **Con música** y **Todos** filtran los stages. Con **Sin música**, al poner una canción pasa solo al siguiente, para configurar varios seguidos.
 - El botón ▶ de cada tarjeta toca la canción de ese stage. El doble clic en una canción también la toca.
-- **Importar canciones…** admite canciones sueltas o comprimidas, y las guarda en `sound` o en la subcarpeta que elijas. Si escribes un nombre nuevo, la crea. Recuerda tu última elección.
+- **Importar canciones…** admite canciones sueltas o comprimidas, y las guarda en `sound` o en la subcarpeta que elijas. Si escribes un nombre nuevo, la crea. Recuerda tu última elección. Si ya tienes esa canción en otro sitio o con otro nombre, te avisa y la deja sin marcar.
+- **Buscar repetidas…** enseña las canciones que están más de una vez, aunque cambien el nombre o las etiquetas del mp3. Marca las copias que sobran: los stages y personajes que las usaban pasan a usar la que se queda. Pide la misma doble confirmación que al borrar, y se puede deshacer.
 - Las canciones con ⚠ tienen una coma, un punto y coma o una almohadilla en el nombre, y el juego no las lee. **Arreglar nombre…** lo cambia y actualiza los stages que la usan.
 - El grupo **No suenan** reúne los archivos que el juego no puede tocar, por ejemplo una página web descargada con nombre de mp3.
 

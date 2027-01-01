@@ -63,6 +63,22 @@ def tr(s, *datos):
 
 
 EN = {
+    "Buscar repetidas…": "Find duplicates…",
+    "Canciones repetidas": "Duplicate songs",
+    "Buscando canciones repetidas…": "Looking for duplicate songs…",
+    "No hay canciones repetidas.": "There are no duplicate songs.",
+    "Son copias iguales. Marca las que sobran: lo que use una de ellas pasará a usar la que se queda.":
+        "These are identical copies. Tick the extra ones: whatever uses them will switch to the one that stays.",
+    "Grupo": "Group",
+    "para quedarse": "suggested to keep",
+    "De cada canción tiene que quedar al menos una copia. Desmarca una de:\n\n{}":
+        "At least one copy of each song must stay. Untick one of:\n\n{}",
+    "El juego no puede leer el nombre de la copia que se queda. Arréglalo antes o quédate con otra:\n\n{}":
+        "The game can't read the name of the copy that stays. Fix it first or keep another one:\n\n{}",
+    "en su lugar: {}": "replaced by: {}",
+    "ya la tienes en {}": "you already have it in {}",
+    "es igual que {}": "same as {}",
+    "ya lo tienes en {}": "you already have it in {}",
     "Buscar:": "Search:",
     "Todos ({})": "All ({})",
     "Sin música ({})": "Without music ({})",
@@ -1712,6 +1728,7 @@ def es_audio(p):
 
 
 PAUSADA = b";sin musica propia: "
+NOMBRE_MALO = re.compile(r"[,;#]")  # the game cannot read a song with these in its name
 CLAVE_MUSICA = re.compile(r"(^|\.)(bgm|bgmusic|music)$")  # parameters that name songs
 
 
@@ -1739,6 +1756,7 @@ def pausar_propia(datos, pausar):
 # outside the folder, and NO_COPIAR lists what is never installed.
 
 COMPRIMIDOS = {".zip", ".7z", ".rar"}
+DOCUMENTOS = {".txt", ".md", ".htm", ".html", ".pdf", ".doc", ".docx", ".rtf", ".nfo"}  # never make a difference
 NO_COPIAR = {".exe", ".bat", ".com", ".scr", ".pif", ".vbs", ".js", ".ps1", ".lnk", ".msi", ".dll", ".url"}
 
 
@@ -1815,6 +1833,74 @@ def extraer(rutas, destino, sirve):
 def tamano(n):
     """Return a size in bytes as a short readable text."""
     return f"{n / 1024 ** 2:.1f} MB" if n >= 100 * 1024 else f"{n / 1024:.0f} KB"
+
+
+def cuerpo_audio(p):
+    """Return (start, length) of the sound in a file, leaving out the title and cover tags of an .mp3."""
+    fin = p.stat().st_size
+    if p.suffix.lower() != ".mp3":
+        return 0, fin
+    ini = 0
+    with open(p, "rb") as f:
+        d = f.read(10)
+        while d[:3] == b"ID3" and len(d) == 10:
+            ini += 10 + sum((b & 127) << 7 * (3 - n) for n, b in enumerate(d[6:])) + 10 * (d[5] >> 4 & 1)
+            f.seek(ini)
+            d = f.read(10)
+        if fin - ini > 128:
+            f.seek(fin - 128)
+            if f.read(3) == b"TAG":
+                fin -= 128
+    return ini, max(0, fin - ini)
+
+
+def mismas_canciones(rutas):
+    """Return the groups of files, in the given order, that hold exactly the same sound."""
+    por_largo, grupos = {}, {}
+    for p in rutas:
+        ini, largo = cuerpo_audio(p)
+        if largo:
+            por_largo.setdefault((p.suffix.lower(), largo), []).append((p, ini))
+    for k, suyas in por_largo.items():
+        if len(suyas) > 1:  # only these need to be read whole
+            for p, ini in suyas:
+                with open(p, "rb") as f:
+                    f.seek(ini)
+                    huella = hashlib.sha256(f.read(k[1])).digest()
+                grupos.setdefault((k, huella), []).append(p)
+    return [g for g in grupos.values() if len(g) > 1]
+
+
+def huella_sff(d):
+    """Return a hash of the drawings in an .sff, leaving out group 9000, where previews are kept.
+
+    So a stage is still recognised after adding a preview to it.
+    """
+    h = hashlib.sha256()
+    try:
+        if d[15] == 1:
+            total, pos = struct.unpack_from("<I", d, 20)[0], struct.unpack_from("<I", d, 24)[0]
+            for _ in range(total):
+                sig, largo, *resto = struct.unpack_from("<IIhhHHHB", d, pos)
+                fin = sig if pos + 32 < sig <= len(d) else min(len(d), pos + 32 + largo)
+                if resto[2] != 9000:
+                    h.update(repr(resto).encode() + d[pos + 32:fin])
+                if sig <= pos:
+                    break
+                pos = sig
+        else:
+            s_pos, s_num, p_pos, p_num, l_pos, _, t_pos, _ = struct.unpack_from("<8I", d, 36)
+            for i in range(s_num):
+                *resto, pos, largo, pal, marcas = struct.unpack_from("<HHHHhhHBBIIHH", d, s_pos + 28 * i)
+                if resto[0] != 9000:
+                    ini = (t_pos if marcas & 1 else l_pos) + pos
+                    h.update(repr((resto, pal)).encode() + d[ini:ini + largo])
+            for i in range(p_num):
+                *resto, pos, largo = struct.unpack_from("<HHHHII", d, p_pos + 16 * i)
+                h.update(repr(resto).encode() + d[l_pos + pos:l_pos + pos + largo])
+    except (struct.error, IndexError):
+        return hashlib.sha256(d).digest()
+    return h.digest()
 
 
 def iguales(a, b):
@@ -2333,7 +2419,7 @@ class Gestor:
 
         The line and the [Music] section are created if needed. 'quitar_bucle' also clears the loop points.
         """
-        if re.search(r"[,;#]", cancion):
+        if NOMBRE_MALO.search(cancion):
             raise ErrorGestor(tr("«{}» tiene una coma, un punto y coma o una almohadilla, y el juego no puede "
                                  "leerlo. Cambia el nombre del archivo y pulsa Actualizar.", cancion))
         fallo = self._musica_fallo(ruta_stage, cancion)
@@ -2435,6 +2521,75 @@ class Gestor:
     # ---- installing downloaded packages
     # First analizar() describes what would be copied, then instalar() copies what the user has chosen.
 
+    def _personaje_igual(self, archivos):
+        """Return the folder or zip in chars that already has all these files, whatever their names, or None.
+
+        Documents are ignored. Zips are compared by the checksums they store, without extracting them.
+        """
+        suyos = [a for a in archivos if a.suffix.lower() not in DOCUMENTOS]
+        pesos, marcas = {a.stat().st_size for a in suyos}, None
+        base = self.raiz / "chars"
+        for p in sorted(base.iterdir(), key=lambda p: p.name.lower()) if suyos and base.is_dir() else []:
+            try:
+                if p.is_dir():
+                    hay = [(a.stat().st_size, a) for a in p.rglob("*") if a.is_file()]
+                elif p.suffix.lower() == ".zip":
+                    with zipfile.ZipFile(p) as z:
+                        hay = [(i.file_size, i.CRC) for i in z.infolist() if not i.is_dir()]
+                else:
+                    continue
+                if not pesos <= {n for n, _ in hay}:
+                    continue
+                marcas = marcas or {(a.stat().st_size, zlib.crc32(a.read_bytes())) for a in suyos}
+                if marcas <= {(n, x if isinstance(x, int) else zlib.crc32(x.read_bytes()))
+                              for n, x in hay if n in pesos}:
+                    return self.rel(p)
+            except (OSError, zipfile.BadZipFile):
+                continue
+        return None
+
+    def _stage_igual(self, d, buscar):
+        """Return the .def of an installed stage that draws the same as the given one, or None.
+
+        Its name, music and preview may differ. 'buscar' gives the file for a path written in the new .def.
+        """
+        def piezas(d):
+            """Return what is drawn by the .def itself, and the paths of its files."""
+            resto = {s: v for s, v in d.items() if s not in ("info", "music")}
+            refs = []
+            for s, k in (("bgdef", "spr"), ("bgdef", "model"), ("bgdef", "environment"),
+                         ("model", "model"), ("model", "environment")):
+                if s in resto and k in resto[s]:
+                    resto[s] = {a: b for a, b in resto[s].items() if a != k}
+                    refs.append(ruta_de(d[s][k]))
+            return resto, refs
+
+        def ruta_de(ref):
+            """Return the path in a .def value, without quotes and with '/'."""
+            return ref.split(",")[0].strip().strip('"').strip().replace("\\", "/")
+
+        def huellas(rutas):
+            """Return a hash for each file, or None if one is missing."""
+            if None in rutas:
+                return None
+            return [huella_sff(a) if r.suffix.lower() == ".sff" else hashlib.sha256(a).digest()
+                    for r in rutas for a in [r.read_bytes()]]
+
+        dibujo, refs = piezas(d)
+        nuevas = None
+        for ruta, otro in self.stages_disco:
+            if self._zip_de(ruta):
+                continue
+            su_dibujo, sus_refs = piezas(otro)
+            if su_dibujo != dibujo or len(sus_refs) != len(refs):
+                continue
+            nuevas = nuevas or huellas([buscar(x) for x in refs])
+            lugares = [next((p for b in (Path(ruta).parent, "", "data") for p in [self.raiz / b / x]
+                             if p.is_file()), None) for x in sus_refs]
+            if nuevas and nuevas == huellas(lugares):
+                return ruta
+        return None
+
     def analizar(self, carpetas):
         """Return the characters and stages in extracted folders, and where each file would go."""
         res, tomados = [], {}
@@ -2478,6 +2633,9 @@ class Gestor:
             libre = f"{nombre} ({n})"
             nota = tr("ya hay otro con ese nombre: se instala aparte")
         tomados[norm(libre)] = dir_p
+        otro = None if nota == tr("ya lo tienes") else self._personaje_igual(mios)
+        if otro:
+            nota = tr("ya lo tienes en {}", otro)
         if falta:
             nota = tr("falta {}", ", ".join(falta))
         return {"tipo": "characters", "nombre": titulo(d, p.stem), "autor": info(d, "author"),
@@ -2569,15 +2727,31 @@ class Gestor:
         nota = (tr("falta {}", ", ".join(falta)) if falta else
                 tr("ya tienes otro archivo distinto en {}", choca[0]) if choca else
                 tr("ya lo tienes") if len(hechos) == len(copiar) else "")
-        if not nota:
+        posible = not nota
+        if posible:
             tomados.update((norm(l), a) for l, a in copiar.items())
+        if posible or choca and not falta:
+            otro = self._stage_igual(d, buscar)
+            if otro:
+                nota = tr("ya lo tienes en {}", otro)
         return {"tipo": "extrastages", "nombre": titulo(d, p.stem), "autor": info(d, "author"), "destino": destino,
-                "nota": nota, "posible": not nota, "marcar": not nota, "copiar": copiar}
+                "nota": nota, "posible": posible, "marcar": not nota, "copiar": copiar}
 
     def analizar_canciones(self, archivos):
-        """Return the loose or extracted songs, ready to choose where they go."""
-        return [{"origen": p, "nombre": limpiar_nombre(p.stem) + p.suffix.lower(), "fallo": self.fallo_cancion(p)}
-                for p in archivos if p.suffix.lower() in AUDIO and p.is_file()]
+        """Return the loose or extracted songs, ready to choose where they go.
+
+        'nota' tells whether the same sound is already in the sound folder or earlier in the list.
+        """
+        res = [{"origen": p, "nombre": limpiar_nombre(p.stem) + p.suffix.lower(), "fallo": self.fallo_cancion(p),
+                "nota": ""} for p in archivos if p.suffix.lower() in AUDIO and p.is_file()]
+        nuevas = {x["origen"]: x for x in res if not x["fallo"]}
+        for grupo in mismas_canciones([*(self.raiz / c for c in self.canciones_bien), *nuevas]):
+            primera = grupo[0]
+            for p in grupo[1:]:
+                if p in nuevas:
+                    nuevas[p]["nota"] = tr("es igual que {}", nuevas[primera]["nombre"]) if primera in nuevas else \
+                        tr("ya la tienes en {}", mostrar(self.rel(primera)))
+        return res
 
     def destinos_canciones(self, items, sub):
         """Return the final path of each song in sound or a subfolder.
@@ -2819,12 +2993,44 @@ class Gestor:
                 "" if all(editable for _, editable in suyos) else tr("lo usa {}", tr("un stage comprimido"))
             nota = tr("la usa: {}", ", ".join(dict.fromkeys(q for q, _ in suyos))) if suyos else ""
             res.append({"clave": c, "nombre": mostrar(c[len("sound/"):]), "rutas": [c], "defs": [], "decls": [],
-                        "nota": motivo or nota, "posible": not motivo, "bytes": self._tamano([c])})
+                        "nota": motivo or nota, "posible": not motivo, "bytes": self._tamano([c]),
+                        "usos": len(suyos)})
         return res
 
-    def borrar(self, seccion, claves):
+    def repetidas(self):
+        """Return the groups of songs with the same sound, as lists of borrables() items.
+
+        The first of each group is the best one to keep: needed by the game, with a valid name or most used.
+        """
+        items = {x["clave"]: x for x in self._canciones_borrables()}
+        return [sorted((items[self.rel(p)] for p in grupo),
+                       key=lambda x: (x["posible"], bool(NOMBRE_MALO.search(x["clave"])), -x["usos"]))
+                for grupo in mismas_canciones([self.raiz / c for c in self.canciones_bien])]
+
+    def borrar_repetidas(self, claves):
+        """Delete some copies of songs; whatever used them switches to the copy that stays."""
+        self.escanear()
+        sustitutas = {}
+        for grupo in self.repetidas():
+            sobran = [x for x in grupo if x["clave"] in claves]
+            quedan = [x["clave"] for x in grupo if x["clave"] not in claves]
+            if sobran and not quedan:
+                raise ErrorGestor(tr("De cada canción tiene que quedar al menos una copia. Desmarca una de:\n\n{}",
+                                     "\n".join(x["nombre"] for x in grupo)))
+            buena = next((c for c in quedan if not NOMBRE_MALO.search(c)), None)
+            if not buena and any(x["usos"] for x in sobran):
+                raise ErrorGestor(tr("El juego no puede leer el nombre de la copia que se queda. Arréglalo antes "
+                                     "o quédate con otra:\n\n{}", mostrar(quedan[0])))
+            sustitutas.update((x["clave"], buena or quedan[0]) for x in sobran)
+        for c in claves:
+            if c not in sustitutas:
+                raise ErrorGestor(tr("«{}» ya no se puede borrar: {}.", mostrar(c), tr("ha cambiado")))
+        self.borrar("songs", claves, sustitutas)
+
+    def borrar(self, seccion, claves, sustitutas=None):
         """Delete the chosen items of borrables() and every mention of them, as a single change.
 
+        'sustitutas' is {song: song to use instead}, so that its mentions change instead of disappearing.
         Everything is checked again first. Raises ErrorGestor if something can't be deleted.
         """
         if self.modelo.sucio() or self.select.read_bytes() != self.modelo.datos:
@@ -2839,7 +3045,7 @@ class Gestor:
             elegidos.append(x)
         modelo, cambios = SelectDef(self.modelo.datos), []
         if seccion == "songs":
-            cambios = self._sin_canciones(modelo, set(claves))
+            cambios = self._sin_canciones(modelo, {**dict.fromkeys(claves), **(sustitutas or {})})
         else:
             base = "chars/" if seccion == "characters" else "stages/"
             defs, decls = {n for x in elegidos for n in x["defs"]}, {n for x in elegidos for n in x["decls"]}
@@ -2854,17 +3060,35 @@ class Gestor:
         self.escanear()
 
     def _sin_canciones(self, modelo, canciones):
-        """Take some songs out of a model, and return [(file, contents)] of the stages that change."""
-        def es_suya(valor, carpeta):
-            """Tell whether a music value is one of the songs."""
-            return bool(valor.strip()) and self._buscar_cancion(valor, carpeta) in canciones
+        """Take some songs out of a model, and return [(file, contents)] of the stages that change.
+
+        'canciones' is {song: song to use instead, or None to leave it without music}.
+        """
+        def cambiado(valor, carpeta):
+            """Return a music value without those songs: the same, another one, or None to remove it."""
+            c = self._buscar_cancion(valor, carpeta) if valor.strip() else None
+            if c not in canciones:
+                return valor
+            if canciones[c] is None:
+                return None
+            # keep the spaces before, and the volume and loop numbers that may come after
+            cola = re.search(r"(?<=\.)[^.\s]+(\s+[-\d][-\d\s]*)?$", valor.rstrip())
+            return re.match(r"\s*", valor)[0] + canciones[c] + (cola and cola[1] or "")
 
         for seccion, base in (("characters", "chars/"), ("extrastages", "stages/")):
             for e in modelo.entradas(seccion):
                 ruta = self.localizar(e.decl, base)[0] or ""
                 carpeta = ruta.rsplit("/", 1)[0] if "/" in ruta else "."
-                e.partes[1:] = [p for p in e.partes[1:] if not (CLAVE_MUSICA.search((clave(p) or "").lower())
-                                                               and es_suya(p.split("=", 1)[1], carpeta))]
+                partes = []
+                for p in e.partes[1:]:
+                    if CLAVE_MUSICA.search((clave(p) or "").lower()):
+                        nombre, valor = p.split("=", 1)
+                        nuevo = cambiado(valor, carpeta)
+                        if nuevo is None:
+                            continue
+                        p = f"{nombre}={nuevo}"
+                    partes.append(p)
+                e.partes[1:] = partes
         extra, cambios = self._con_extra(modelo), []
         for ruta, _ in self.stages_disco:
             if self._zip_de(ruta):
@@ -2881,8 +3105,9 @@ class Gestor:
                 if not en_musica or not m or not CLAVE_MUSICA.search(texto(m[2]).lower()):
                     continue
                 valores = m[3].split(b",")
-                quedan = [v for v in valores if not es_suya(v.decode("utf-8", "surrogateescape"), carpeta)]
-                if len(quedan) < len(valores):
+                quedan = [n.encode("utf-8", "surrogateescape") for v in valores
+                          for n in [cambiado(v.decode("utf-8", "surrogateescape"), carpeta)] if n is not None]
+                if quedan != valores:
                     lineas[i] = m[1] + b",".join(quedan).strip() + m[4]
             nuevo = self._ajustar_propia(b"".join(lineas), norm(ruta) in extra)
             if nuevo != datos:
@@ -4991,7 +5216,8 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             elegir_de_lista(tr("Importar canciones"), tr("Marca las que quieras y elige dónde guardarlas."),
                             [("n", tr("Canción"), 300, True), ("d", tr("Se copiará a"), 320, True),
                              ("o", tr("Nota"), 260, True)],
-                            [((x["nombre"], "", x["fallo"]), True, not x["fallo"]) for x in items],
+                            [((x["nombre"], "", x["fallo"] or x["nota"]), not x["nota"], not x["fallo"])
+                             for x in items],
                             tr("Importar"), aceptar, extra)
         if hechos:
             refrescar(tr("Canciones importadas: {}.", len(hechos)))
@@ -5068,6 +5294,68 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         sonido.avisar.remove(botones)
         return res[0] if res else None
 
+    def confirmar_borrado(rotulo, suyos, lineas):
+        """Ask twice before deleting some items; 'lineas' describes each one. Returns True if both say yes."""
+        lineas = lineas[:15] + ([tr("\n  … y {} más", len(lineas) - 15).strip("\n")] if len(lineas) > 15 else [])
+        if not messagebox.askyesno(rotulo, tr("¿Borrar esto del disco? ({})\n\n{}", tamano(
+                sum(x["bytes"] for x in suyos)), "\n".join(lineas)), icon="warning", default="no"):
+            return False
+        ultima = tr("Última comprobación: se va a borrar «{}» de tus carpetas del juego.\n\n"
+                    "¿Seguro que quieres borrarlo?", suyos[0]["nombre"]) if len(suyos) == 1 else tr(
+                    "Última comprobación: se van a borrar {} elementos de tus carpetas del juego.\n\n"
+                    "¿Seguro que quieres borrarlos?", len(suyos))
+        return messagebox.askyesno(rotulo, ultima, icon="warning", default="no")
+
+    def borrar_repetidas():
+        """Show the songs that are more than once and delete the extra copies, asking twice."""
+        rotulo = tr("Canciones repetidas")
+        if g.modelo.sucio():
+            messagebox.showinfo(rotulo, tr("Hay cambios sin guardar. Guárdalos o descártalos antes de borrar."))
+            return
+        g.escanear()
+        bien, repes = esperando(tr("Buscando canciones repetidas…"), g.repetidas)
+        if not bien:
+            return
+        if not repes:
+            messagebox.showinfo(rotulo, tr("No hay canciones repetidas."))
+            return
+        items = [x for grupo in repes for x in grupo]
+        primeras = {grupo[0]["clave"] for grupo in repes}
+        hechos = []
+
+        def aceptar(indices):
+            """Check that a copy of each stays and confirm twice; return False to keep the dialog open."""
+            suyos = [items[i] for i in indices]
+            claves, lineas = {x["clave"] for x in suyos}, []
+            for grupo in repes:
+                queda = next((x["nombre"] for x in grupo if x["clave"] not in claves), None)
+                if queda is None:
+                    messagebox.showerror(rotulo, tr(
+                        "De cada canción tiene que quedar al menos una copia. Desmarca una de:\n\n{}",
+                        "\n".join(x["nombre"] for x in grupo)))
+                    return False
+                lineas += [f"  •  {x['nombre']}   ({tr('en su lugar: {}', queda)})"
+                           for x in grupo if x["clave"] in claves]
+            if not confirmar_borrado(rotulo, suyos, lineas):
+                return False
+            sonido.parar()  # Windows won't move a file that is playing
+            if not intentar(lambda: g.borrar_repetidas([x["clave"] for x in suyos])):
+                return False
+            hechos.extend(suyos)
+            return True
+
+        elegir_de_lista(rotulo, tr("Son copias iguales. Marca las que sobran: lo que use una de ellas pasará a "
+                                   "usar la que se queda."),
+                        [("g", tr("Grupo"), 60, False), ("n", tr("Canción"), 400, True),
+                         ("t", tr("Ocupa"), 70, False), ("o", tr("Nota"), 400, True)],
+                        [((str(n), x["nombre"], tamano(x["bytes"]), "; ".join(filter(None, (
+                            tr("para quedarse") if x["clave"] in primeras else "", x["nota"])))),
+                          x["clave"] not in primeras, x["posible"])
+                         for n, grupo in enumerate(repes, 1) for x in grupo], tr("Borrar"), aceptar)
+        if hechos:
+            refrescar(tr("Borrado: {}. Con «Deshacer último cambio» lo recuperas.",
+                         ", ".join(x["nombre"] for x in hechos[:3]) + ("…" if len(hechos) > 3 else "")))
+
     def borrar_del_disco(seccion):
         """Choose what to delete from disk and ask for confirmation twice.
 
@@ -5095,17 +5383,8 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         def aceptar(indices):
             """Confirm twice and delete; return False to keep the dialog open."""
             suyos = [items[i] for i in indices]
-            lineas = [f"  •  {x['nombre']}" + (f"   ({x['nota']})" if x["nota"] else "") for x in suyos[:15]]
-            if len(suyos) > 15:
-                lineas.append(tr("\n  … y {} más", len(suyos) - 15).strip("\n"))
-            if not messagebox.askyesno(rotulo, tr("¿Borrar esto del disco? ({})\n\n{}", tamano(
-                    sum(x["bytes"] for x in suyos)), "\n".join(lineas)), icon="warning", default="no"):
-                return False
-            ultima = tr("Última comprobación: se va a borrar «{}» de tus carpetas del juego.\n\n"
-                        "¿Seguro que quieres borrarlo?", suyos[0]["nombre"]) if len(suyos) == 1 else tr(
-                        "Última comprobación: se van a borrar {} elementos de tus carpetas del juego.\n\n"
-                        "¿Seguro que quieres borrarlos?", len(suyos))
-            if not messagebox.askyesno(rotulo, ultima, icon="warning", default="no"):
+            lineas = [f"  •  {x['nombre']}" + (f"   ({x['nota']})" if x["nota"] else "") for x in suyos]
+            if not confirmar_borrado(rotulo, suyos, lineas):
                 return False
             sonido.parar()  # Windows won't move a file that is playing
             if not intentar(lambda: g.borrar(seccion, [x["clave"] for x in suyos])):
@@ -5309,6 +5588,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
 
     ttk.Button(pie, text=tr("Importar canciones…"), command=importar_musica).pack(side="left", padx=px(6))
     ttk.Button(pie, text=tr("Borrar canciones…"), command=lambda: borrar_del_disco("songs")).pack(side="left")
+    ttk.Button(pie, text=tr("Buscar repetidas…"), command=borrar_repetidas).pack(side="left", padx=px(6))
 
     def cancion_marcada():
         """Return the selected song, whether or not it plays."""
@@ -5353,7 +5633,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         """Enable the buttons that make sense for the selection."""
         st = stage_sel()
         boton_escuchar()
-        b_arreglar.state(["!disabled" if re.search(r"[,;#]", cancion_marcada() or "") else "disabled"])
+        b_arreglar.state(["!disabled" if NOMBRE_MALO.search(cancion_marcada() or "") else "disabled"])
         b_poner.state(["!disabled" if st and cancion_sel() else "disabled"])
         b_quitar.state(["!disabled" if st and st["musica"] else "disabled"])
     t_st.bind("<<TreeviewSelect>>", botones_musica)
@@ -5365,7 +5645,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         c = datos["canciones"][int(s[0])] if s and s[0].isdigit() else None
         if c in g.canciones_malas:
             estado.set(tr("«{}» no sonará: {}.", c[len("sound/"):], g.canciones_malas[c]))
-        elif c and re.search(r"[,;#]", c):
+        elif c and NOMBRE_MALO.search(c):
             estado.set(tr("El juego no puede leer ese nombre. Pulsa «Arreglar nombre…»."))
     t_so.bind("<<TreeviewSelect>>", motivo, add="+")
 
@@ -5420,7 +5700,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             mal = ("mal",) if k == "malas" else ()
             t.insert("", "end", iid=k, open=True, text=rotulo.format(len(grupos_c[k])), tags=mal)
             for i, c in grupos_c[k]:
-                t.insert(k, "end", iid=str(i), text=("⚠ " if re.search(r"[,;#]", c) else "") + c[len("sound/"):],
+                t.insert(k, "end", iid=str(i), text=("⚠ " if NOMBRE_MALO.search(c) else "") + c[len("sound/"):],
                          values=(", ".join(usos.get(c, [])),), tags=mal)
                 if c == elegida:
                     t.selection_set(str(i))

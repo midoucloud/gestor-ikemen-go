@@ -42,7 +42,7 @@ print(len(g.chars_disco), len(g.stages_disco), len(g.canciones))
 | | `reparto`, `orders_que_salen`, `combates` | Works out which matches the game will really play |
 | .sff images | `sprite_png`, `_sff1`, `_sff2` | Sprites to PNG |
 | stage previews | `componer`, `anadir_sprite` | Draws a stage and stores the picture in its `.sff` |
-| songs | `es_audio`, `pausar_propia` | Real audio check, extra music fix |
+| songs | `es_audio`, `mismas_canciones`, `pausar_propia` | Real audio check, duplicates, extra music fix |
 | archives | `descomprimir`, `extraer` | `.zip`, `.7z`, `.rar` |
 | disk | `Gestor` | The only code that writes to the game folder |
 | song playback | `Reproductor` | Windows' MFPlay through ctypes |
@@ -78,6 +78,8 @@ Inside `ventana`:
 
 **Something is deleted.** `borrar_del_disco` shows `Gestor.borrables`, asks twice and calls `Gestor.borrar`. That one checks everything again, moves the files to `gestor_copias/<date>/borrado` and removes every mention of them, as a single change. `_usos_archivos` and `_usuarios_canciones` know who needs each file.
 
+**Something is a duplicate.** Files are compared by content, never by name. `mismas_canciones` groups songs with the same sound, ignoring .mp3 tags. `Gestor._personaje_igual` and `Gestor._stage_igual` look for an installed twin of a package; for stages, the name, music and preview may differ. They only add a note and remove the tick. `borrar_repetidas` shows `Gestor.repetidas` and calls `Gestor.borrar` with the songs to use instead.
+
 **Undo is clicked.** `Gestor.deshacer` reads the newest `info.json` in `gestor_copias` without a `deshecho` mark. If any file has changed since, it stops before touching anything.
 
 ## Where to change things
@@ -92,6 +94,8 @@ Inside `ventana`:
 | Support another archive format | `COMPRIMIDOS`, its signature in `descomprimir`, and the filters in `instalar_paquetes` and `importar_musica` |
 | Change what gets installed | `Gestor._paquete_personaje` and `Gestor._paquete_stage` |
 | Change what can be deleted, or what goes with it | `Gestor.borrables`, `Gestor._propios_stage` and `Gestor._usos_archivos` |
+| Change what counts as a duplicate | `mismas_canciones`, `Gestor._personaje_igual` and `Gestor._stage_igual` |
+| Change which copy is suggested to keep | The order in `Gestor.repetidas` |
 | Change which files are essential | `Gestor.falta`; for packages, the two methods above too |
 | Change how searching works | `coincide` and `plano`, used by every search box |
 | Add a search box to a list | `buscador(parent, redraw)`, and `coincide` when filling the list |
