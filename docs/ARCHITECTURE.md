@@ -45,7 +45,9 @@ print(len(g.chars_disco), len(g.stages_disco), len(g.canciones))
 | victory quotes | `leer_frases`, `escribir_frases` | The `[Quotes]` section of a `.cns` |
 | stage previews | `componer`, `anadir_sprite` | Draws a stage and stores the picture in its `.sff` |
 | songs | `es_audio`, `mismas_canciones`, `pausar_propia` | Real audio check, duplicates, extra music fix |
-| archives | `descomprimir`, `extraer` | `.zip`, `.7z`, `.rar` |
+| archives | `descomprimir`, `extraer` | `.zip`, `.7z`, `.rar`; `ErrorDanado` when one is broken |
+| screenpacks | `rejilla`, `filas_vistas`, `poner_claves`, `parrilla_para` | The grid of a `system.def`, and changing single values |
+| | `leer_colocacion`, `poner_colocacion`, `agrupar_para` | Where each character is, and grouping them to fit |
 | disk | `Gestor` | The only code that writes to the game folder |
 | song playback | `Reproductor` | Windows' MFPlay through ctypes |
 | window | `ventana`, `CAMPOS`, `LISTAS` | The whole interface |
@@ -64,6 +66,9 @@ Inside `ventana`:
 | `Tarjetas` | Stage cards of the Music tab |
 | `Editor` | A whole tab: grid or list, form and new items |
 | `Grupos` | Board with the characters in each order |
+| `Packs` | Screenpacks tab: the table, the details (`datos`) and the drawing |
+| `cambiar_pack` | Dialog with the ways of placing the characters |
+| `ver_copias`, `podar` | Backups dialog, and applying the space limit |
 
 ## What happens when…
 
@@ -85,9 +90,15 @@ Inside `ventana`:
 
 **Something is deleted.** `borrar_del_disco` shows `Gestor.borrables`, asks twice and calls `Gestor.borrar`. That one checks everything again, moves the files to `gestor_copias/<date>/borrado` and removes every mention of them, as a single change. `_usos_archivos` and `_usuarios_canciones` know who needs each file.
 
+**A screenpack is installed.** `Gestor.analizar_screenpacks` finds each `system.def` with pictures. `_paquete_pack` chooses its folder in `data` and `_traer_sueltos` adds the fonts and sounds it takes from outside its folder, placed where the engine looks first. `_faltan` checks that everything it asks for would be found. `Gestor.instalar` copies it, like any other package.
+
+**The screenpack is switched.** `cambiar_pack` shows what `Gestor.opciones_pack` offers and calls `Gestor.usar_pack`. That one writes the `Motif` line, makes the `system.def` read `data/select.def`, and places the characters or changes the grid, all as one change. The placement being left is kept in the settings under `colocaciones`, and the grid a screenpack came with under `parrillas`.
+
+**A backup is deleted.** `Gestor.borrar_copias` only accepts undone changes, or the oldest ones without gaps, because undo goes from last to first. `podar` runs after saving and refreshing, and does nothing unless the user has set a limit.
+
 **Something is a duplicate.** Files are compared by content, never by name. `mismas_canciones` groups songs with the same sound, ignoring .mp3 tags. `Gestor._personaje_igual` and `Gestor._stage_igual` look for an installed twin of a package; for stages, the name, music and preview may differ, and for characters, the colour and quotes (`sin_ajustes`). They only add a note and remove the tick. `borrar_repetidas` shows `Gestor.repetidas` and calls `Gestor.borrar` with the songs to use instead.
 
-**Undo is clicked.** `Gestor.deshacer` reads the newest `info.json` in `gestor_copias` without a `deshecho` mark. If any file has changed since, it stops before touching anything.
+**Undo is clicked.** `Gestor.deshacer` reads the newest `info.json` in `gestor_copias` without a `deshecho` mark. If any file has changed since, it stops before touching anything. A screenpack switch is undone by value (`motif` in `info.json`), not by restoring `config.ini`, because the game writes that file too.
 
 ## Where to change things
 
@@ -114,6 +125,10 @@ Inside `ventana`:
 | Change the look of the stage cards | `carta`, used by both the Stages and Music tabs |
 | Change the look of the character grid | `Parrilla.celda` |
 | Change what dragging does | `Parrilla.calcular` chooses the target and `Parrilla.soltar` applies it |
+| Add a way of placing characters | `Gestor.opciones_pack` and `Gestor.usar_pack`, and its text in `cambiar_pack` |
+| Change what is shown about a screenpack | `Packs.datos` |
+| Change what is never copied from a download | `PROGRAMAS` |
+| Change the backup limits offered, or how many are always kept | `LIMITES` and `MINIMO_COPIAS` |
 | Add a saved setting | `guardar_ajuste` to write it and `leer_ajustes` to read it |
 | Add a game mode | `MODOS` (default matches) and `NOMBRE_MODO` (its label) |
 | Write a file | Always `Gestor._guardar` or `Gestor._guardar_varios`, so that it can be undone |
@@ -123,7 +138,7 @@ Inside `ventana`:
 - **Edit bytes, not text.** Files mix encodings. Decode only to show or compare.
 - **Untouched lines stay identical.** Saving without changes must produce the same file.
 - **Expected problems raise `ErrorGestor`** with a text for the user. In the window, wrap the action in `intentar`.
-- **Never delete user files.** Move them with `Gestor._retirar`, so that they can be recovered.
+- **Never delete user files.** Move them with `Gestor._retirar`, so that they can be recovered. Only `Gestor.borrar_copias` deletes for good, and only backups.
 - **Threads never touch Tk.** Slow work goes through `esperando`.
 - **Every function has an English docstring**, and comments are in English. UI texts are in Spanish, through `tr`.
 - **Try changes on a copy of the game folder**, and check the effect in the game itself.
@@ -141,6 +156,9 @@ Found by testing with the real game, and the reason for some code that may look 
 - Colour 0 of a palette is transparent, so previews never use it.
 - The colour on the select screen is the first number of `pal.defaults` that exists. As an opponent, a character uses the first one that is not taken.
 - `pal.defaults` is read up to the first space after a number, so it is written without spaces.
+- A file named in a `system.def` is looked for next to it, then in the game folder, then in `data`; each time also inside `font/` for fonts. So a screenpack with its own `select.def` would hide the user's.
+- Characters beyond rows × columns are loaded and appear as opponents, but can't be picked. Rows that fall off the screen can be picked without being seen.
+- A missing font or song doesn't stop the game. Without its pictures a screenpack opens, but nothing can be seen. Without `fight.def` the game uses the one in `data`, and if there is none it doesn't start.
 - `.act` files store their 256 colours backwards.
 - A palette only recolours the sprites that share the main one. Many big portraits have their own and never change.
 - `[Quotes]` is only read from the file in `cns`, not from the `st` ones. A section in the game's language, such as `[en.Quotes]`, wins. Anything after a semicolon is lost.
@@ -160,4 +178,5 @@ Found by testing with the real game, and the reason for some code that may look 
 | `sucio` | has unsaved changes | `copia` | backup |
 | `anadir` | add | `quitar` | remove |
 | `guardar` | save | `deshacer` | undo |
+| `colocaciones` | placements | `podar` | prune |
 | `pintar`, `dibujar` | draw | `coger`, `arrastrar`, `soltar` | press, drag, drop |

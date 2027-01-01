@@ -16,7 +16,8 @@ A simple window to organise your [Ikemen GO](https://github.com/ikemen-engine/Ik
 - **Install from file:** add characters and stages from `.zip`, `.7z` or `.rar`.
 - **Music:** listen to songs, assign them to stages, import them, and fix names the game can't read.
 - **Fights:** choose how many fights each `order` gets, who is in each one, and who never appears.
-- **Delete:** characters, stages and songs, with two confirmations and a way back.
+- **Screenpacks:** install them, see them drawn, switch between them, and place the characters that don't fit.
+- **Delete:** characters, stages, songs and screenpacks, with two confirmations and a way back.
 - **Undo:** the original is backed up before every change.
 - **Language:** Spanish or English.
 
@@ -109,28 +110,51 @@ Installing only copies the files. They are then ticked in the bottom list, ready
 - Characters in the **Never appear** row are never your opponents, but you can still pick them.
 - Survival has its own setup, under the **Survival** button.
 
+### Screenpacks
+
+![Screenpacks tab](docs/en/screenpacks.png)
+
+All screenpacks use the same characters, stages and options. Select one to see its character limit, how many cells are free, what it lacks, and how the select screen looks with your characters.
+
+- **Install from file…** accepts `.zip`, `.7z` and `.rar`. Each one goes to its own folder inside `data`, with its fonts and sounds. Programs and scripts are not copied. If the download is damaged, the app tells you, and you can see what is still usable.
+- **Use this one…** switches the game to that screenpack. Close the game first.
+- If your characters don't all fit, you choose what to do:
+  - **Group them in slots:** each cell holds several. The screenpack doesn't change.
+  - **Make more, smaller cells:** this changes the grid in `system.def`. You can go back to the original later.
+  - **Leave them as they are:** you can't pick the extra ones, but they still appear as opponents.
+- The app remembers how your characters were placed in each screenpack, and offers to bring that back when you return to it.
+
+### Backups
+
+**Backups…**, at the bottom, shows every saved change and its size. Changes are undone from last to first, so deleting a backup also deletes the older ones. What you delete there can't be recovered.
+
+With **Limit**, the app deletes the oldest backups by itself once they exceed that size. Those of the last 20 changes are always kept. If you don't choose a limit, it never deletes any on its own.
+
 ### Delete
 
-**Delete from disk…**, in Characters and Stages, and **Delete songs…**, in Music, show a list with the files and the size of each item. You confirm twice before anything is deleted.
+**Delete from disk…**, in Characters, Stages and Screenpacks, and **Delete songs…**, in Music, show a list with the files and the size of each item. You confirm twice before anything is deleted.
 
 - **Characters and stages** must be out of the game first: click **Disable** and **Save**. Those not loaded can be deleted directly.
 - Whatever something else needs can't be deleted: a stage that belongs to a character, a folder shared with an active character, or files used by the game's configuration or the screenpack.
+- **Screenpacks:** the one you are using can't be deleted, nor one that another depends on.
 - **Songs** can be deleted even if they are in use. The stages and characters that used them are left without that music.
-- **Undo last change** brings everything back. Deleted files wait in `gestor_copias`, so they still take up space until you delete that folder.
+- **Undo last change** brings everything back. Deleted files wait in `gestor_copias`, so they still take up space until you delete them from **Backups…**
 
 ## Files it changes
 
 | File | When |
 |---|---|
 | `data/select.def` | When you click Save. Your comments are kept. |
+| `save/config.ini` | When you switch screenpack. Only the `Motif` line. |
+| A screenpack's `system.def` | When you use it, so that it reads your `select.def`, and when you change its grid. |
 | A stage's `.def` | When you set or remove its music. |
 | A character's `.def` | When you choose its menu colour (`pal.defaults`). |
 | A character's `.cns` | When you save its victory quotes (`[Quotes]`). |
 | A stage's `.sff` | When you generate its preview. |
-| `chars/`, `stages/`, `sound/` | When you install or import. It only adds files and never overwrites existing ones. Deleting moves them to `gestor_copias`. |
+| `chars/`, `stages/`, `sound/`, `data/` | When you install or import. It only adds files and never overwrites existing ones. Deleting moves them to `gestor_copias`. |
 | A song's name | When you use **Fix name…** |
 | `gestor_copias/` | Backups used to undo, and deleted files. |
-| `gestor_ajustes.json` | Language, volume and chosen views. |
+| `gestor_ajustes.json` | Language, volume, chosen views, backup limit, and how the characters and the grid were in each screenpack. |
 
 **Undo last change** restores the files as they were. If another program has modified them since, the app warns you and leaves them alone.
 
