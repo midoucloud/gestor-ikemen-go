@@ -78,12 +78,15 @@ Installing only copies the files. They are then ticked in the bottom list, ready
 
 - Switch between **Images** and **List** in the top-left corner. You can drag in both.
 - **Generate previews…** creates the picture for stages without one. You see them before saving, and they also show up in the game.
+- The **stage music** button on the right opens the list of songs. Search by text, double-click to listen and press Enter to choose. Songs nobody uses yet come first.
 
 ### Music
 
 ![Music tab](docs/en/music.png)
 
 - Pick a stage, pick a song and click **Use this song**. It's written to the `bgmusic` line of the stage's `.def`.
+- **Search** filters stages by name or file, and songs by name, folder or the stage that uses them. It ignores case and accents, and you can type several separate words: `kof96 boss`.
+- **Without music**, **With music** and **All** filter the stages. With **Without music**, setting a song moves on to the next stage, so you can set up several in a row.
 - The ▶ button on each card plays that stage's song. Double-clicking a song plays it too.
 - **Import songs…** takes loose songs or archives, and saves them in `sound` or in the subfolder you choose. Type a new name to create it. It remembers your last choice.
 - Songs marked ⚠ have a comma, semicolon or hash in their name, which the game can't read. **Fix name…** renames the file and updates the stages that use it.

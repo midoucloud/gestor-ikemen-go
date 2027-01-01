@@ -70,7 +70,9 @@ Inside `ventana`:
 
 **Save is clicked.** `Gestor.guardar_select` refuses if the file has changed on disk. Otherwise it backs up the original and writes the new one, together with the stages that `_ajustar_propias` has to modify.
 
-**A stage's own music is set.** `musica_en_def` calls `Gestor.poner_musica`, which writes the stage's `.def` at once, without waiting for **Save**.
+**A stage's own music is set.** `musica_en_def` calls `Gestor.poner_musica`, which writes the stage's `.def` at once, without waiting for **Save**. The song comes from `poner` in the Music tab, which then selects the next stage if the filter hides this one, or from the `elegir_cancion` dialog opened by `Formulario`.
+
+**Something is typed in a search box.** `buscador` calls the function that redraws its list, and that one keeps what `coincide` accepts. In the Music tab, `datos["todos"]` has every stage and `datos["stages"]` only those on screen. `Galeria.ordenar` hides the rest, which keep their tick.
 
 **A package is installed.** `extraer` unpacks it into a temporary folder, `Gestor.analizar` describes its contents, the user chooses, and `Gestor.instalar` copies. Then it is ticked in `Lista`, but not added to the game.
 
@@ -91,6 +93,10 @@ Inside `ventana`:
 | Change what gets installed | `Gestor._paquete_personaje` and `Gestor._paquete_stage` |
 | Change what can be deleted, or what goes with it | `Gestor.borrables`, `Gestor._propios_stage` and `Gestor._usos_archivos` |
 | Change which files are essential | `Gestor.falta`; for packages, the two methods above too |
+| Change how searching works | `coincide` and `plano`, used by every search box |
+| Add a search box to a list | `buscador(parent, redraw)`, and `coincide` when filling the list |
+| Change what counts as having music | `con_musica` |
+| Change how songs are grouped | `llenar_canciones`, used by the Music tab and by `elegir_cancion` |
 | Change the look of the stage cards | `carta`, used by both the Stages and Music tabs |
 | Change the look of the character grid | `Parrilla.celda` |
 | Change what dragging does | `Parrilla.calcular` chooses the target and `Parrilla.soltar` applies it |

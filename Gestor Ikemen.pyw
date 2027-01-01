@@ -29,6 +29,7 @@ import sys
 import tempfile
 import threading
 import time
+import unicodedata
 import zipfile
 import zlib
 from datetime import datetime
@@ -62,6 +63,16 @@ def tr(s, *datos):
 
 
 EN = {
+    "Buscar:": "Search:",
+    "Todos ({})": "All ({})",
+    "Sin música ({})": "Without music ({})",
+    "Con música ({})": "With music ({})",
+    "Ningún stage coincide.": "No stage matches.",
+    "Elegir canción": "Choose a song",
+    "Elegir…": "Choose…",
+    "Usar esta canción": "Use this song",
+    "Doble clic: escuchar. Intro: usar.": "Double click: listen. Enter: use.",
+    "Guardado en {}: {}. Siguiente: {}": "Saved in {}: {}. Next: {}",
     "Borrar del disco…": "Delete from disk…",
     "Borrar canciones…": "Delete songs…",
     "Borrar del disco": "Delete from disk",
@@ -482,6 +493,18 @@ def titulo(d, alternativa):
 def norm(ruta):
     """Normalise a path for comparison: forward slashes, no outer slashes, lowercase."""
     return re.sub(r"/+", "/", ruta.replace("\\", "/")).strip("/ ").lower()
+
+
+def plano(s):
+    """Return a text in the form used for searching: no case, accents or apostrophes."""
+    s = unicodedata.normalize("NFKD", s.casefold())
+    return "".join(c for c in s if not unicodedata.combining(c) and c not in "'’`´")
+
+
+def coincide(busca, *textos):
+    """Tell whether every word searched for appears in any of the texts."""
+    todo = plano(" ".join(textos))
+    return all(p in todo for p in plano(busca).split())
 
 
 def entero(s):
@@ -3276,6 +3299,27 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         t.tag_configure("destino", background="#cde6ff")
         return marco, t
 
+    def buscador(padre, al_cambiar):
+        """Create a search box that calls al_cambiar() as you type; return (frame, variable).
+
+        The Esc key and the x button clear it.
+        """
+        f, v = ttk.Frame(padre), tk.StringVar(padre)
+        f.var = v  # Tk does not keep the variable alive by itself
+        ttk.Label(f, text=tr("Buscar:")).pack(side="left", padx=(0, px(4)))
+        ttk.Button(f, text="✕", width=3, command=lambda: v.set("")).pack(side="right", padx=(px(4), 0))
+        f.campo = ttk.Entry(f, textvariable=v)
+        f.campo.pack(side="left", fill="x", expand=True)
+
+        def limpiar(_):
+            """Clear the text, without passing the key on to the dialog."""
+            v.set("")
+            return "break"
+
+        f.campo.bind("<Escape>", limpiar)
+        v.trace_add("write", lambda *_: al_cambiar())
+        return f, v
+
     pie_general = ttk.Frame(root, padding=px(8))
     pie_general.pack(side="bottom", fill="x")
     ttk.Label(pie_general, textvariable=estado).pack(side="left")
@@ -3568,11 +3612,10 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 ttk.Label(f, text=tr("Música del stage (en su .def, se guarda al elegirla)")).pack(anchor="w")
                 fila = ttk.Frame(f)
                 fila.pack(fill="x")
-                self.propia = ttk.Combobox(fila, state="readonly")
+                self.propia = tk.StringVar(fila)  # its path, as written in the .def
                 boton_oir(fila, lambda: self.sonido_de(self.propia.get())).pack(side="right", padx=(px(4), 0))
-                self.propia.pack(side="left", fill="x", expand=True)
-                self.propia.bind("<<ComboboxSelected>>", self.poner_propia)
-                self.propia.bind("<MouseWheel>", lambda e: "break")  # the wheel must not change the song
+                self.b_propia = ttk.Button(fila, command=self.elegir_propia)
+                self.b_propia.pack(side="left", fill="x", expand=True)
             self.vars, self.widgets, self.combos = {}, {}, []
             f0 = f
             for k, rotulo, tipo in CAMPOS[seccion] + [("otros", tr("Otros parámetros, separados por comas"), "otros")]:
@@ -3592,7 +3635,10 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                         f = ttk.Frame(f0)
                         f.pack(fill="x")
                         boton_oir(f, lambda v=v: self.sonido_de(v.get())).pack(side="right", padx=(px(4), 0))
+                        b = ttk.Button(f, text=tr("Elegir…"), command=lambda v=v: self.elegir_musica(v))
+                        b.pack(side="right", padx=(px(4), 0))
                         w = ttk.Combobox(f, textvariable=v)
+                        w.boton = b  # enabled and disabled together
                         w.bind("<<ComboboxSelected>>", lambda e, v=v: self.arreglar(v))
                         w.bind("<MouseWheel>", lambda e: "break")
                         self.combos.append(w)
@@ -3663,7 +3709,9 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                     self.vars[k].set(tr("(varios)"))
                 repetido = k != "otros" and any(e.repetido(k) for e in entradas)
                 activo = entradas and not repetido and not (k == "otros" and len(entradas) > 1)
-                w.state(["!disabled" if activo else "disabled"])
+                for x in (w, getattr(w, "boton", None)):
+                    if x:
+                        x.state(["!disabled" if activo else "disabled"])
             musica = self.vars["music"].get()
             if musica:
                 try:
@@ -3674,9 +3722,12 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 ruta, d = g.localizar(entradas[0].decl, self.base) if len(entradas) == 1 else (None, {})
                 self.ruta = ruta if ruta and not g._zip_de(ruta) else None
                 m = d.get("music", {}) if ruta else {}
-                self.propia.config(values=[self.SIN, *g.canciones_bien])
                 self.propia.set(mostrar(m.get("bgmusic") or m.get("bgm") or "") or (self.SIN if self.ruta else ""))
-                self.propia.state(["!disabled" if self.ruta else "disabled"])
+                valor = self.propia.get()
+                if valor not in ("", self.SIN):
+                    valor = cortar("♪ " + Path(valor).stem, px(225), letra)
+                self.b_propia.config(text=valor)
+                self.b_propia.state(["!disabled" if self.ruta else "disabled"])
                 fallo = self.ruta and g._musica_fallo(ruta, m.get("bgmusic") or m.get("bgm") or "")
                 if fallo:
                     self.error.config(text=tr("La música del stage no sonará: {}.", fallo))
@@ -3685,11 +3736,19 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
 
         SIN = tr("(sin música)")
 
-        def poner_propia(self, _):
-            """Write the song just picked in the stage's own .def."""
-            v = self.propia.get()
-            self.propia.selection_clear()
-            musica_en_def(self.ruta, "" if v == self.SIN else v)
+        def elegir_propia(self):
+            """Pick the stage's own song and write it in its .def."""
+            actual = self.sonido_de(self.propia.get())
+            nueva = elegir_cancion(self.nombre.cget("text"), actual, self.propia.get() != self.SIN)
+            if nueva is not None:
+                musica_en_def(self.ruta, nueva)
+
+        def elegir_musica(self, v):
+            """Pick a song for a music field of select.def."""
+            nueva = elegir_cancion(self.nombre.cget("text"), self.sonido_de(v.get()), bool(v.get()))
+            if nueva is not None:
+                v.set(nueva)
+                self.arreglar(v)
 
         def cambio(self, k, tipo):
             """Check an edited field and apply it to every entry if it is valid."""
@@ -3764,11 +3823,12 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                         for x in re.split(r"(\d+)", todos[i][1].casefold()) if x]
 
             def ordenar(recordar=False):
-                """Sort the gallery as chosen, optionally remembering the choice."""
+                """Sort and search the gallery as chosen, optionally remembering the order."""
                 def puesto(i):  # those not in the game go last
                     """Return the stage's place in the game; those not in it go last."""
                     return puestos.get(norm(todos[i][0]), len(puestos)) if orden.get() == "stages" else 0
-                gal.ordenar(sorted(range(len(todos)), key=lambda i: (puesto(i), por_nombre(i))))
+                quedan = [i for i, (r, n) in enumerate(todos) if coincide(busca.get(), n, mostrar(r))]
+                gal.ordenar(sorted(quedan, key=lambda i: (puesto(i), por_nombre(i))))
                 if recordar:
                     intentar(lambda: guardar_ajuste("orden_rival", orden.get()))
             orden = tk.StringVar(d, leer_ajustes(g.raiz).get("orden_rival"))
@@ -3778,6 +3838,8 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             for v, rotulo in (("nombre", tr("Por nombre")), ("stages", tr("Como en Stages"))):
                 ttk.Radiobutton(barra, text=rotulo, value=v, variable=orden, style="Toolbutton",
                                 command=lambda: ordenar(True)).pack(side="left", padx=(0, px(4)))
+            caja, busca = buscador(barra, ordenar)
+            caja.pack(side="right", fill="x", expand=True, padx=(px(16), 0))
             ordenar()
 
             def cargar(i):
@@ -3800,6 +3862,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             ttk.Button(pie, text=tr("Aceptar"), command=aceptar).pack(side="right")
             ttk.Button(pie, text=tr("Cancelar"), command=d.destroy).pack(side="right", padx=px(6))
             d.grab_set()
+            caja.campo.focus_set()
             marcados = [i for i, m in gal.marcas.items() if m]
             if marcados:
                 gal.ver(min(marcados, key=lambda i: gal.lugar[i]))
@@ -3813,6 +3876,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             self.ven, self.nombres, self.al_marcar = ven, nombres, al_marcar
             self.marcas, self.fotos, self.cola = {}, [], []
             self.lugar = list(range(len(nombres)))  # the place where each one is shown
+            self.vistos = set(self.lugar)  # those not hidden by the search
             self.aw, self.ah, cols = px(240), px(100), 3
             self.fila, self.cols = self.ah + px(40), cols
             ancho, alto = cols * (self.aw + px(16)) + px(40), min(px(560), root.winfo_screenheight() - px(120))
@@ -3852,15 +3916,28 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 return
             self.fotos.append(im)
             x0, y0, x1, y1 = self.c.coords(f"m{i}")
-            self.c.create_image((x0 + x1) // 2, (y0 + y1) // 2, image=im, tags=f"g{i}")
+            self.c.create_image((x0 + x1) // 2, (y0 + y1) // 2, image=im, tags=f"g{i}",
+                                state="normal" if i in self.vistos else "hidden")
 
         def ordenar(self, orden):
-            """Rearrange the cells; 'orden' lists the indices as they should be seen."""
+            """Rearrange the cells; 'orden' lists the indices as they should be seen.
+
+            Those left out are hidden, but they keep their tick.
+            """
+            self.vistos = set(orden)
+            for i in range(len(self.nombres)):
+                self.c.itemconfig(f"g{i}", state="normal" if i in self.vistos else "hidden")
             for puesto, i in enumerate(orden):
                 antes, self.lugar[i] = self.lugar[i], puesto
                 self.c.move(f"g{i}", (puesto % self.cols - antes % self.cols) * (self.aw + px(16)),
                             (puesto // self.cols - antes // self.cols) * self.fila)
+            self.alto = px(8) + -(-len(orden) // self.cols) * self.fila
+            self.c.configure(scrollregion=(0, 0, self.cols * (self.aw + px(16)), self.alto))
             self.c.yview_moveto(0)
+            self.c.delete("nada")
+            if not orden:
+                self.c.create_text(px(16), px(16), anchor="nw", fill="white", text=tr("Ningún stage coincide."),
+                                   tags="nada")
 
         def ver(self, i):
             """Scroll to a cell."""
@@ -3878,7 +3955,8 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 if self.cola:
                     y, alto = self.c.canvasy(0), self.c.winfo_height()
                     i = next((i for i in self.cola
-                              if y - self.fila < self.lugar[i] // self.cols * self.fila < y + alto),
+                              if i in self.vistos
+                              and y - self.fila < self.lugar[i] // self.cols * self.fila < y + alto),
                              self.cola[0])
                     self.cola.remove(i)
                     accion(i)
@@ -4396,6 +4474,8 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 if str(i) in sel:
                     c.create_rectangle(x + 1, y + 1, x + w - 1, y + h - 1, outline=Parrilla.ELEGIDO, width=px(3))
                 self.celdas.append((x, y, archivo))
+            if not self.stages:
+                c.create_text(px(16), px(16), anchor="nw", fill="white", text=tr("Ningún stage coincide."))
             c.configure(scrollregion=(0, 0, 1, hueco + -(-len(self.stages) // self.cols) * (h + hueco)))
 
         def clic(self, ev):
@@ -4916,6 +4996,78 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         if hechos:
             refrescar(tr("Canciones importadas: {}.", len(hechos)))
 
+    def elegir_cancion(para, actual=None, con_musica=False):
+        """Show the songs, with a search box, to pick one for the given stage or character.
+
+        Returns its path, '' for no music, or None if cancelled. 'actual' is the file in use now.
+        """
+        d = tk.Toplevel(root)
+        d.title(f"{tr('Elegir canción')}: {para}")
+        d.transient(root)
+        d.geometry(f"{px(760)}x{px(560)}+{root.winfo_rootx() + px(200)}+{root.winfo_rooty() + px(40)}")
+        res, usos = [], g.usos_musica()
+        caja, busca = buscador(d, lambda: pintar())
+        caja.pack(fill="x", padx=px(8), pady=px(8))
+        abajo = ttk.Frame(d, padding=px(8))
+        abajo.pack(side="bottom", fill="x")
+        m, t = tabla(d, [("u", tr("La usa"), 240, True)], arbol=(tr("Canción"), 440), selectmode="browse")
+        m.pack(fill="both", expand=True, padx=px(8))
+
+        def elegida():
+            """Return the selected song, or None."""
+            s = t.selection()
+            return g.canciones[int(s[0])] if s and s[0].isdigit() else None
+
+        def pintar(marcar=None):
+            """List the songs that match the search."""
+            llenar_canciones(t, usos, busca.get(), marcar or elegida())
+            botones()
+
+        def botones(_=None):
+            """Update the buttons for the selected song and what is playing."""
+            c = elegida()
+            b_oir.config(text=tr("■ Parar") if c and sonido.es(g.raiz / c) else tr("▶ Escuchar"))
+            b_oir.state(["!disabled" if c else "disabled"])
+            b_usar.state(["!disabled" if c and c not in g.canciones_malas else "disabled"])
+
+        def usar(cancion):
+            """Close the dialog with that choice."""
+            if cancion is not None and cancion not in g.canciones_malas:
+                res.append(cancion)
+                d.destroy()
+
+        def al_teclado(_):
+            """Go from the search box to the first song found."""
+            primera = next((i for p in t.get_children() for i in t.get_children(p)), None)
+            if primera:
+                t.focus_set()
+                t.focus(primera)
+                t.selection_set(primera)
+            return "break"
+
+        b_usar = ttk.Button(abajo, text=tr("Usar esta canción"), command=lambda: usar(elegida()))
+        b_usar.pack(side="right")
+        b_nada = ttk.Button(abajo, text=tr("Dejar sin música"), command=lambda: usar(""))
+        b_nada.pack(side="right", padx=px(6))
+        b_nada.state(["!disabled" if con_musica else "disabled"])
+        ttk.Button(abajo, text=tr("Cancelar"), command=d.destroy).pack(side="right")
+        b_oir = ttk.Button(abajo, command=lambda: sonido.tocar(g.raiz / elegida()))
+        b_oir.pack(side="left")
+        ttk.Label(abajo, text=tr("Doble clic: escuchar. Intro: usar."), style="Nota.TLabel").pack(
+            side="left", padx=px(8))
+        t.bind("<<TreeviewSelect>>", botones)
+        t.bind("<Double-1>", lambda e: t.identify_row(e.y).isdigit() and sonido.tocar(g.raiz / elegida()))
+        t.bind("<Return>", lambda e: usar(elegida()))
+        caja.campo.bind("<Return>", al_teclado)
+        caja.campo.bind("<Down>", al_teclado)
+        sonido.avisar.append(botones)
+        pintar(next((c for c in g.canciones if actual and g.raiz / c == actual), None))
+        d.grab_set()
+        caja.campo.focus_set()
+        root.wait_window(d)
+        sonido.avisar.remove(botones)
+        return res[0] if res else None
+
     def borrar_del_disco(seccion):
         """Choose what to delete from disk and ask for confirmation twice.
 
@@ -5065,6 +5217,14 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
     v_musica = tk.StringVar(value=v_musica if v_musica in ("Parrilla", "Lista") else "Parrilla")
     barra_m = ttk.Frame(izq)
     barra_m.pack(side="top", fill="x", pady=(0, px(6)))
+    filtro = tk.StringVar(value="todos")
+    b_filtro = {}
+    for v in ("sin", "con", "todos"):
+        b_filtro[v] = ttk.Radiobutton(barra_m, value=v, variable=filtro, style="Toolbutton",
+                                      command=lambda: pintar_stages())
+        b_filtro[v].pack(side="right", padx=(px(4), 0))
+    caja_st, busca_st = buscador(izq, lambda: pintar_stages())
+    caja_st.pack(side="top", fill="x", padx=(0, px(6)), pady=(0, px(6)))
 
     def vista_musica(recordar=False):
         """Switch the stages of the Music tab between pictures and list."""
@@ -5086,9 +5246,12 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                         command=lambda: vista_musica(True)).pack(side="left", padx=(0, px(4)))
     aviso_son = ttk.Label(der)
     aviso_son.pack(anchor="w", pady=(0, px(6)))
+    caja_so, busca_so = buscador(der, lambda: pintar_canciones())
+    caja_so.pack(fill="x", pady=(0, px(6)))
     m, t_so = tabla(der, [("u", tr("La usa"), 120, True)], arbol=(tr("Canción"), 330), selectmode="browse")
     m.pack(fill="both", expand=True)
-    datos = {"stages": [], "canciones": []}
+    # 'todos' has every stage and 'stages' those on screen, in the same order as the rows of t_st
+    datos = {"todos": [], "stages": [], "canciones": [], "usos": {}}
     vista_musica()
 
     def stage_sel():
@@ -5121,8 +5284,20 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         actualizar_pie(tr("Guardado en {}: {}", ruta, cancion or tr('sin música')) if bien else None)
 
     def poner(cancion):
-        """Give a song, or none, to the selected stage."""
-        musica_en_def(stage_sel()["ruta"], cancion)
+        """Give a song, or none, to the selected stage.
+
+        If the filter then hides the stage, the next one is selected, ready to go on.
+        """
+        st = stage_sel()
+        puesto = datos["stages"].index(st)
+        musica_en_def(st["ruta"], cancion)
+        if stage_sel() is None and datos["stages"]:
+            i = min(puesto, len(datos["stages"]) - 1)
+            t_st.selection_set(str(i))
+            t_st.see(str(i))
+            cartas.ver(i)
+            estado.set(tr("Guardado en {}: {}. Siguiente: {}", st["ruta"], cancion or tr("sin música"),
+                          datos["stages"][i]["nombre"]))
 
     b_poner = ttk.Button(pie, text=tr("Poner esta canción"), command=lambda: poner(cancion_sel()))
     b_poner.pack(side="right")
@@ -5194,12 +5369,21 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             estado.set(tr("El juego no puede leer ese nombre. Pulsa «Arreglar nombre…»."))
     t_so.bind("<<TreeviewSelect>>", motivo, add="+")
 
-    def pintar_musica():
-        """Rebuild the lists of stages and songs, keeping the selection."""
-        st, so = stage_sel(), cancion_sel()
-        datos["stages"], datos["canciones"] = g.musica_stages(), g.canciones
+    def con_musica(s):
+        """Tell whether a stage has music that will play, of its own or extra."""
+        return bool(s["musica"] and not s["fallo"] or s["extra"])
+
+    def pintar_stages():
+        """List the stages that match the search and the filter, keeping the selection."""
+        st = stage_sel()
+        hay = [s for s in datos["todos"] if coincide(busca_st.get(), s["nombre"], mostrar(s["ruta"]))]
+        con = [s for s in hay if con_musica(s)]
+        sin = [s for s in hay if not con_musica(s)]
+        for v, rotulo, lista in (("todos", tr("Todos ({})"), hay), ("con", tr("Con música ({})"), con),
+                                 ("sin", tr("Sin música ({})"), sin)):
+            b_filtro[v].config(text=rotulo.format(len(lista)))
+        datos["stages"] = {"todos": hay, "con": con, "sin": sin}[filtro.get()]
         t_st.delete(*t_st.get_children())
-        t_so.delete(*t_so.get_children())
         for i, s in enumerate(datos["stages"]):
             musica = (s["musica"] or "—") + (f"  ({s['fallo']})" if s["fallo"] else "")
             if s["extra"]:
@@ -5214,25 +5398,45 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         cartas.dibujar()
         if t_st.selection():
             cartas.ver(int(t_st.selection()[0]))
-        usos = g.usos_musica()
-        if datos["canciones"]:
-            buenas = g.canciones_bien
-            usadas = sum(c in usos for c in buenas)
-            t_so.insert("", "end", iid="libres", open=True, text=tr("Sin usar ({})", len(buenas) - usadas))
-            t_so.insert("", "end", iid="usadas", open=True, text=tr("Ya usadas ({})", usadas))
-            if g.canciones_malas:
-                t_so.insert("", 0, iid="malas", open=True, tags=("mal",),
-                            text=tr("No suenan ({})", len(g.canciones_malas)))
-        for i, c in enumerate(datos["canciones"]):
-            mala = c in g.canciones_malas
-            t_so.insert("malas" if mala else "usadas" if c in usos else "libres", "end", iid=str(i),
-                        text=("⚠ " if re.search(r"[,;#]", c) else "") + c[len("sound/"):],
-                        values=(", ".join(usos.get(c, [])),), tags=("mal",) if mala else ())
-            if c == so:
-                t_so.selection_set(str(i))
-                t_so.see(str(i))
-        for t in (t_st, t_so):
-            t.tag_configure("mal", foreground="#b00020")
+        else:
+            cartas.c.yview_moveto(0)
+        botones_musica()
+
+    def llenar_canciones(t, usos, busca="", elegida=None):
+        """Fill a tree with the songs that match a search, in groups: failing, unused and used.
+
+        Each row is named after the position of its song in g.canciones.
+        """
+        t.delete(*t.get_children())
+        t.tag_configure("mal", foreground="#b00020")
+        grupos_c = {"malas": [], "libres": [], "usadas": []}
+        for i, c in enumerate(g.canciones):
+            if coincide(busca, mostrar(c[len("sound/"):]), *usos.get(c, [])):
+                grupos_c["malas" if c in g.canciones_malas else "usadas" if c in usos else "libres"].append((i, c))
+        for k, rotulo in (("malas", tr("No suenan ({})")), ("libres", tr("Sin usar ({})")),
+                          ("usadas", tr("Ya usadas ({})"))):
+            if not grupos_c[k] and (k == "malas" or not g.canciones):
+                continue
+            mal = ("mal",) if k == "malas" else ()
+            t.insert("", "end", iid=k, open=True, text=rotulo.format(len(grupos_c[k])), tags=mal)
+            for i, c in grupos_c[k]:
+                t.insert(k, "end", iid=str(i), text=("⚠ " if re.search(r"[,;#]", c) else "") + c[len("sound/"):],
+                         values=(", ".join(usos.get(c, [])),), tags=mal)
+                if c == elegida:
+                    t.selection_set(str(i))
+                    t.see(str(i))
+
+    def pintar_canciones():
+        """List the songs that match the search, keeping the selection."""
+        llenar_canciones(t_so, datos["usos"], busca_so.get(), cancion_marcada())
+        botones_musica()
+
+    def pintar_musica():
+        """Read the music of every stage again and redraw both lists."""
+        so = cancion_marcada()
+        datos.update(todos=g.musica_stages(), canciones=g.canciones, usos=g.usos_musica())
+        pintar_stages()
+        llenar_canciones(t_so, datos["usos"], busca_so.get(), so)
         aviso_son.config(text=tr("2. Elige la canción") if datos["canciones"]
                          else tr("La carpeta sound está vacía: mete ahí tus canciones y pulsa Actualizar"))
         botones_musica()

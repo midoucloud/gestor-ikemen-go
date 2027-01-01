@@ -76,12 +76,15 @@ Instalar solo copia los archivos: después aparecen marcados en la lista de abaj
 
 - Cambia entre **Imágenes** y **Lista** arriba a la izquierda. En las dos puedes arrastrar.
 - **Generar vistas previas…** crea la imagen de los stages que no la tienen. Las ves antes de guardarlas, y luego salen también en el juego.
+- El botón **Música del stage**, a la derecha, abre la lista de canciones. Busca por texto, escucha con doble clic y elige con Intro. Arriba salen las que nadie usa todavía.
 
 ### Música
 
 ![Pestaña Música](docs/musica.png)
 
 - Elige un stage, elige una canción y pulsa **Poner esta canción**. Se escribe en la línea `bgmusic` del `.def` del stage.
+- **Buscar** filtra los stages por nombre o archivo, y las canciones por nombre, carpeta o stage que las usa. No distingue mayúsculas ni tildes, y puedes escribir varias palabras sueltas: `kof96 boss`.
+- **Sin música**, **Con música** y **Todos** filtran los stages. Con **Sin música**, al poner una canción pasa solo al siguiente, para configurar varios seguidos.
 - El botón ▶ de cada tarjeta toca la canción de ese stage. El doble clic en una canción también la toca.
 - **Importar canciones…** admite canciones sueltas o comprimidas, y las guarda en `sound` o en la subcarpeta que elijas. Si escribes un nombre nuevo, la crea. Recuerda tu última elección.
 - Las canciones con ⚠ tienen una coma, un punto y coma o una almohadilla en el nombre, y el juego no las lee. **Arreglar nombre…** lo cambia y actualiza los stages que la usan.
