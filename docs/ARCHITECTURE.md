@@ -74,6 +74,8 @@ Inside `ventana`:
 
 **A package is installed.** `extraer` unpacks it into a temporary folder, `Gestor.analizar` describes its contents, the user chooses, and `Gestor.instalar` copies. Then it is ticked in `Lista`, but not added to the game.
 
+**Something is deleted.** `borrar_del_disco` shows `Gestor.borrables`, asks twice and calls `Gestor.borrar`. That one checks everything again, moves the files to `gestor_copias/<date>/borrado` and removes every mention of them, as a single change. `_usos_archivos` and `_usuarios_canciones` know who needs each file.
+
 **Undo is clicked.** `Gestor.deshacer` reads the newest `info.json` in `gestor_copias` without a `deshecho` mark. If any file has changed since, it stops before touching anything.
 
 ## Where to change things
@@ -87,6 +89,7 @@ Inside `ventana`:
 | Support another audio format | `AUDIO`, and its signature in `es_audio` |
 | Support another archive format | `COMPRIMIDOS`, its signature in `descomprimir`, and the filters in `instalar_paquetes` and `importar_musica` |
 | Change what gets installed | `Gestor._paquete_personaje` and `Gestor._paquete_stage` |
+| Change what can be deleted, or what goes with it | `Gestor.borrables`, `Gestor._propios_stage` and `Gestor._usos_archivos` |
 | Change which files are essential | `Gestor.falta`; for packages, the two methods above too |
 | Change the look of the stage cards | `carta`, used by both the Stages and Music tabs |
 | Change the look of the character grid | `Parrilla.celda` |
@@ -100,6 +103,7 @@ Inside `ventana`:
 - **Edit bytes, not text.** Files mix encodings. Decode only to show or compare.
 - **Untouched lines stay identical.** Saving without changes must produce the same file.
 - **Expected problems raise `ErrorGestor`** with a text for the user. In the window, wrap the action in `intentar`.
+- **Never delete user files.** Move them with `Gestor._retirar`, so that they can be recovered.
 - **Threads never touch Tk.** Slow work goes through `esperando`.
 - **Every function has an English docstring**, and comments are in English. UI texts are in Spanish, through `tr`.
 - **Try changes on a copy of the game folder**, and check the effect in the game itself.
@@ -112,6 +116,7 @@ Found by testing with the real game, and the reason for some code that may look 
 - Characters in order 0 never appear as opponents. Nor do those in orders without matches, or after an order set to `-1`.
 - Survival uses `ordersurvival` and ignores `order`.
 - Song names with a comma, semicolon or hash cannot be read.
+- A stage whose `bgmusic` is empty plays without music and without errors.
 - If a stage has its own `[Music]` lines, even empty, they are drawn by lot against the extra music. `pausar_propia` comments them out.
 - Colour 0 of a palette is transparent, so previews never use it.
 

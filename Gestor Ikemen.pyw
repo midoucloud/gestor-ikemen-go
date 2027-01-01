@@ -7,6 +7,7 @@ Double-click to open it. It only modifies:
                          its empty [Music] is disabled so that the extra one always plays)
   - a stage's .sff      (its preview, if it has none and you generate it)
 It also copies what you install from a file into chars, stages and sound, never overwriting.
+What you delete from those folders is moved to the backup folder, so it can be undone.
 The language is chosen at the bottom left and remembered in gestor_ajustes.json, like the views.
 A backup is kept in the "gestor_copias" folder before every change.
 
@@ -35,6 +36,7 @@ from pathlib import Path
 
 AUDIO = {".mp3", ".ogg", ".wav", ".flac", ".mid", ".midi", ".mod", ".xm", ".it", ".s3m"}
 COPIAS = "gestor_copias"
+BORRADO = "borrado"  # where deleted files wait, inside their backup folder
 AJUSTES = "gestor_ajustes.json"  # only created when a setting changes
 MARCA = ";desactivado: "
 ESPECIALES = {"randomselect", "dummyslot", "skipslot"}
@@ -60,6 +62,49 @@ def tr(s, *datos):
 
 
 EN = {
+    "Borrar del disco…": "Delete from disk…",
+    "Borrar canciones…": "Delete songs…",
+    "Borrar del disco": "Delete from disk",
+    "Borrar": "Delete",
+    "Ocupa": "Size",
+    "Se borrará": "Will be deleted",
+    "Hay cambios sin guardar. Guárdalos o descártalos antes de borrar.":
+        "There are unsaved changes. Save or discard them before deleting.",
+    "No hay nada que se pueda borrar.\n\nSolo se borra lo que no está en el juego: desactívalo y guarda antes.":
+        "There is nothing to delete.\n\nOnly what is not in the game can be deleted: disable it and save first.",
+    "No hay ninguna canción.": "There are no songs.",
+    "Solo sale lo desactivado o sin cargar. Para borrar algo que está en el juego, desactívalo y guarda antes.":
+        "Only what is disabled or not loaded is shown. To delete something in the game, disable it and save first.",
+    "Marca las canciones que quieras borrar. Lo que las use se quedará sin esa música.":
+        "Tick the songs you want to delete. Whatever uses them will lose that music.",
+    "¿Borrar esto del disco? ({})\n\n{}": "Delete this from disk? ({})\n\n{}",
+    "Última comprobación: se van a borrar {} elementos de tus carpetas del juego.\n\n¿Seguro que quieres borrarlos?":
+        "Final check: {} items will be deleted from your game folders.\n\nAre you sure you want to delete them?",
+    "Última comprobación: se va a borrar «{}» de tus carpetas del juego.\n\n¿Seguro que quieres borrarlo?":
+        "Final check: “{}” will be deleted from your game folders.\n\nAre you sure you want to delete it?",
+    "Borrado: {}. Con «Deshacer último cambio» lo recuperas.":
+        "Deleted: {}. “Undo last change” brings it back.",
+    "Borrar {}": "Delete {}",
+    "incluye también: {}": "also includes: {}",
+    "la usa: {}": "used by: {}",
+    "lo usa {}": "used by {}",
+    "es el stage de {}": "it is the stage of {}",
+    "comparte carpeta con {}, que está en el juego": "shares its folder with {}, which is in the game",
+    "está suelto en chars: bórralo a mano": "loose in chars: delete it by hand",
+    "no está en el disco: solo se quita de la lista": "not on disk: it is only removed from the list",
+    "la configuración del juego": "the game's configuration",
+    "tu screenpack": "your screenpack",
+    "un stage comprimido": "a zipped stage",
+    "«{}» ya no se puede borrar: {}.": "“{}” can no longer be deleted: {}.",
+    "ha cambiado": "it has changed",
+    "No se puede borrar {}: otro programa lo está usando. Cierra el juego y prueba otra vez.":
+        "Can't delete {}: another program is using it. Close the game and try again.",
+    "No puedo devolver {}: ya hay otra cosa en su sitio o falta la copia.":
+        "Can't restore {}: something else is in its place or the backup is missing.",
+    "¿Dónde las guardo?": "Where should they go?",
+    "En sound": "In sound",
+    "En la subcarpeta:": "In the subfolder:",
+    "Elige una o escribe un nombre nuevo para crearla.": "Pick one, or type a new name to create it.",
     "«{}» tiene {} escrito dos veces en select.def. Corrígelo a mano.":
         "“{}” has {} written twice in select.def. Fix it by hand.",
     "Arrastra un personaje a otra fila para cambiarle el order, o pulsa + para añadir. Ctrl: elegir varios.":
@@ -145,8 +190,6 @@ EN = {
     "Ya tenías todas esas canciones ahí.": "You already had all those songs there.",
     "Importar {} canciones a {}": "Import {} songs to {}",
     "ya la tienes ahí": "you already have it there",
-    "Guardar en:": "Save in:",
-    "Subcarpeta:": "Subfolder:",
     "Canciones importadas: {}.": "Songs imported: {}.",
     "Desactivados:": "Disabled:",
     "Casilla {}: ": "Cell {}: ",
@@ -952,6 +995,29 @@ class SelectDef:
         if not hecho:
             raise ErrorGestor(tr("Elige un slot, o algo que esté dentro de uno, para separarlo."))
 
+    def quitar(self, seccion, entradas):
+        """Remove entries for good, also in per-language sections.
+
+        A slot left with fewer than two entries is dissolved.
+        """
+        ids = {id(e) for e in entradas}
+        for nombre, nodos in self.bloques:
+            if not nombre or nombre.split(".")[-1] != seccion:
+                continue
+            quedan = []
+            for n in nodos:
+                if id(n) in ids:
+                    continue
+                if isinstance(n, Slot) and any(id(h) in ids for h in n.hijos):
+                    n.hijos = [h for h in n.hijos if id(h) not in ids]
+                    if len(n.entradas()) < 2:
+                        for h in n.entradas():
+                            h.sangria = n.sangria
+                        quedan += n.hijos
+                        continue
+                quedan.append(n)
+            nodos[:] = quedan
+
     def activar(self, seccion, elegidos, activa):
         """Enable or disable the chosen nodes.
 
@@ -1623,6 +1689,7 @@ def es_audio(p):
 
 
 PAUSADA = b";sin musica propia: "
+CLAVE_MUSICA = re.compile(r"(^|\.)(bgm|bgmusic|music)$")  # parameters that name songs
 
 
 def pausar_propia(datos, pausar):
@@ -1720,6 +1787,11 @@ def extraer(rutas, destino, sirve):
                 descomprimir(p, d)
         carpetas.append(c)
     return carpetas
+
+
+def tamano(n):
+    """Return a size in bytes as a short readable text."""
+    return f"{n / 1024 ** 2:.1f} MB" if n >= 100 * 1024 else f"{n / 1024:.0f} KB"
 
 
 def iguales(a, b):
@@ -2542,9 +2614,297 @@ class Gestor:
                 except OSError:
                     break
 
+    # ---- deleting
+    # borrables() says what could be deleted and borrar() does it. Nothing is destroyed: files are moved to
+    # the backup folder, so deshacer() can bring them back. Active characters and stages are never offered.
+
+    def _usos_archivos(self):
+        """Return [(normalised path, who, .def that needs it)] of every file something depends on.
+
+        It covers the game's configuration, the screenpack, and the .def of every character and stage.
+        """
+        usos = []
+
+        def usar(ref, carpetas, quien, origen=""):
+            """Note down every place where a reference may point to."""
+            ref = mostrar(ref or "").strip('" ').replace("\\", "/")
+            if ref:
+                usos.extend((norm(os.path.normpath(f"{c}/{ref}")), quien, norm(origen)) for c in carpetas)
+
+        config = self._leer(self.raiz / "save" / "config.ini")
+        juego = tr("la configuración del juego")
+        for seccion in config.values():
+            for k, base in (("startstage", "stages/"), ("trainingstage", "stages/"), ("trainingchar", "chars/")):
+                if seccion.get(k):
+                    usos.extend((r, juego, "") for r in self.resolver(seccion[k].strip('" '), base))
+        motif = (config.get("config", {}).get("motif", "") or "data/system.def").replace("\\", "/")
+        for seccion in self._leer(self.raiz / motif).values():
+            for k, v in seccion.items():
+                if Path(v.strip('" ')).suffix.lower() in AUDIO:
+                    usar(v, (motif.rsplit("/", 1)[0], ".", "data", "sound"), tr("tu screenpack"))
+        defs = {r: d for grupo in self.chars_disco for r, d in grupo}
+        defs.update(self.stages_disco)
+        for seccion, base in (("characters", "chars/"), ("extrastages", "stages/")):
+            defs.update([self.localizar(e.decl, base) for e in self.modelo.entradas(seccion) if not e.especial])
+        for ruta, d in defs.items():
+            if not ruta:
+                continue
+            refs = [*d.get("files", {}).values(), *d.get("arcade", {}).values(), *d.get("model", {}).values()]
+            refs += [d.get(s, {}).get(k) for s in ("bgdef", "info", "stageinfo")
+                     for k in ("spr", "model", "attachedchar")]
+            for ref in refs:
+                usar(ref, (ruta.rsplit("/", 1)[0], "."), titulo(d, Path(ruta).stem), ruta)
+        return usos
+
+    def _propios_stage(self, ruta, d, usos):
+        """Return the files and folders in stages/ that only this stage uses, its .def included."""
+        carpeta = ruta.rsplit("/", 1)[0]
+        otros = [r for r, _ in self.stages_disco if norm(r) != norm(ruta)]
+        if norm(carpeta) != "stages" and not any(norm(r).startswith(norm(carpeta) + "/") for r in otros):
+            return [carpeta]
+        refs = [d.get(s, {}).get(k) for s in ("bgdef", "model") for k in ("spr", "model", "environment")]
+        unidos = [d.get(s, {}).get("attachedchar") for s in ("info", "stageinfo")]
+        res = [ruta]
+        for i, ref in enumerate(refs + unidos):
+            if not ref:
+                continue
+            ref = ref.strip('" ').replace("\\", "/")
+            p = next((p for b in (carpeta, "", "data") for p in [self.raiz / b / ref] if p.is_file()), None)
+            if not p:
+                continue
+            archivos = [p]
+            if p.suffix.lower() == ".gltf":  # the model points to other files of its own
+                try:
+                    g3d = json.loads(p.read_bytes())
+                    archivos += [p.parent / x["uri"] for x in g3d.get("buffers", []) + g3d.get("images", [])
+                                 if not x.get("uri", "data:").startswith("data:")]
+                except (ValueError, AttributeError):
+                    pass
+            if i >= len(refs) and p.parent != self.raiz / "stages":
+                archivos = [p.parent]
+            for a in archivos:
+                l = os.path.relpath(a, self.raiz).replace("\\", "/")
+                n = norm(l)
+                ajeno = any((u == n or u.startswith(n + "/")) and o != norm(ruta) for u, _, o in usos)
+                if a.exists() and n.startswith("stages/") and l not in res and not ajeno:
+                    res.append(l)
+        return res
+
+    def borrables(self, seccion):
+        """Return what could be deleted from a section ('characters', 'extrastages' or 'songs').
+
+        Each item is a dict with its name, paths, size, .def files, note and whether it is allowed.
+        """
+        if seccion == "songs":
+            return self._canciones_borrables()
+        base = "chars/" if seccion == "characters" else "stages/"
+        usos, res = self._usos_archivos(), []
+        disco = ([x for grupo in self.chars_disco for x in grupo] if seccion == "characters" else self.stages_disco)
+        defs = {norm(r): (r, d) for r, d in disco}
+        entradas = {}
+        for e in self.modelo.entradas(seccion):
+            if e.especial:
+                continue
+            ruta, d = self.localizar(e.decl, base)
+            if ruta:
+                defs.setdefault(norm(ruta), (ruta, d))
+                entradas.setdefault(norm(ruta), []).append(e)
+            elif not e.activa:
+                res.append({"clave": e.decl, "nombre": mostrar(e.decl), "rutas": [], "defs": [], "decls": [e.decl],
+                            "nota": tr("no está en el disco: solo se quita de la lista"), "posible": True})
+        # A zip, and the folder of a character, can only be deleted as a whole
+        unidades = {}
+        for n, (ruta, d) in defs.items():
+            z = self._zip_de(ruta)
+            clave_u = self.rel(z) if z else ruta.rsplit("/", 1)[0] if seccion == "characters" else ruta
+            unidades.setdefault(norm(clave_u), (clave_u, []))[1].append((n, ruta, d))
+        for u in sorted(unidades, key=len, reverse=True):
+            fuera = next((o for o in unidades if u.startswith(o + "/") and o != "chars"), None)
+            if fuera:
+                unidades[fuera][1].extend(unidades.pop(u)[1])
+        for u, (ruta_u, suyos) in unidades.items():
+            suyos.sort(key=lambda x: not self._es_principal(x[1]))
+            todas = [e for n, _, _ in suyos for e in entradas.get(n, [])]
+            if todas and all(e.activa for e in todas):
+                continue
+            claves = {n for n, _, _ in suyos}
+            nombres = [titulo(d, Path(r).stem) for _, r, d in suyos]
+            if seccion == "characters" or self._zip_de(suyos[0][1]):
+                rutas = [ruta_u]
+            else:
+                rutas = self._propios_stage(suyos[0][1], suyos[0][2], usos)
+            dentro = [norm(r) for r in rutas]
+            activos = [titulo(self.localizar(e.decl, base)[1], e.decl) for e in todas if e.activa]
+            quien = next((q for p, q, o in usos if o not in claves
+                          and any(p == x or p.startswith(x + "/") for x in dentro)), None)
+            dueno = next((e for e in self.modelo.entradas("characters") if seccion != "characters"
+                          for s in e.stages() if norm(self.localizar(s, base)[0] or "") in claves), None)
+            motivo = ""
+            if u == "chars":
+                motivo = tr("está suelto en chars: bórralo a mano")
+            elif activos:
+                motivo = tr("comparte carpeta con {}, que está en el juego", activos[0])
+            elif quien:
+                motivo = tr("lo usa {}", quien)
+            elif dueno:
+                motivo = tr("es el stage de {}", titulo(self.localizar(dueno.decl, "chars/")[1], mostrar(dueno.decl)))
+            tambien = tr("incluye también: {}", ", ".join(nombres[1:])) if nombres[1:] else ""
+            res.append({"clave": u, "nombre": nombres[0], "rutas": rutas, "defs": sorted(claves), "decls": [],
+                        "nota": motivo or tambien, "posible": not motivo})
+        for x in res:
+            x["bytes"] = self._tamano(x["rutas"])
+        return sorted(res, key=lambda x: (not x["posible"], x["nombre"].lower()))
+
+    def _tamano(self, rutas):
+        """Return the total size in bytes of some files and folders."""
+        total = 0
+        for r in rutas:
+            p = self.raiz / r
+            total += sum(x.stat().st_size for x in ([p] if p.is_file() else p.rglob("*")) if x.is_file())
+        return total
+
+    def _usuarios_canciones(self):
+        """Return {song: [(who uses it, can it be changed?)]}, counting stages and characters."""
+        usos = {}
+
+        def usar(valores, ruta, quien, editable):
+            """Note down the songs named in some music values."""
+            carpeta = ruta.rsplit("/", 1)[0] if "/" in ruta else "."
+            for v in valores:
+                c = self._buscar_cancion(v, carpeta) if v.strip() else None
+                if c and (quien, editable) not in usos.setdefault(c, []):
+                    usos[c].append((quien, editable))
+
+        for ruta, d in self.stages_disco:
+            for k, v in d.get("music", {}).items():
+                if CLAVE_MUSICA.search(k):
+                    usar(v.split(","), ruta, titulo(d, Path(ruta).stem), not self._zip_de(ruta))
+        for seccion, base in (("characters", "chars/"), ("extrastages", "stages/")):
+            for e in self.modelo.entradas(seccion):
+                ruta, d = self.localizar(e.decl, base)
+                usar([p.split("=", 1)[1] for p in e.partes[1:] if CLAVE_MUSICA.search((clave(p) or "").lower())],
+                     ruta or "", titulo(d, mostrar(e.decl)), True)
+        return usos
+
+    def _canciones_borrables(self):
+        """Return every song as an item of borrables(), with a note of who uses it."""
+        usos, res = self._usuarios_canciones(), []
+        juego = {p: q for p, q, _ in self._usos_archivos()}
+        for c in self.canciones:
+            suyos = usos.get(c, [])
+            motivo = tr("lo usa {}", juego[norm(c)]) if norm(c) in juego else \
+                "" if all(editable for _, editable in suyos) else tr("lo usa {}", tr("un stage comprimido"))
+            nota = tr("la usa: {}", ", ".join(dict.fromkeys(q for q, _ in suyos))) if suyos else ""
+            res.append({"clave": c, "nombre": mostrar(c[len("sound/"):]), "rutas": [c], "defs": [], "decls": [],
+                        "nota": motivo or nota, "posible": not motivo, "bytes": self._tamano([c])})
+        return res
+
+    def borrar(self, seccion, claves):
+        """Delete the chosen items of borrables() and every mention of them, as a single change.
+
+        Everything is checked again first. Raises ErrorGestor if something can't be deleted.
+        """
+        if self.modelo.sucio() or self.select.read_bytes() != self.modelo.datos:
+            raise ErrorGestor(tr("Hay cambios sin guardar. Guárdalos o descártalos antes de borrar."))
+        self.escanear()
+        hay, elegidos = {x["clave"]: x for x in self.borrables(seccion)}, []
+        for k in claves:
+            x = hay.get(k)
+            if not x or not x["posible"]:
+                raise ErrorGestor(tr("«{}» ya no se puede borrar: {}.", mostrar(k),
+                                     x["nota"] if x else tr("ha cambiado")))
+            elegidos.append(x)
+        modelo, cambios = SelectDef(self.modelo.datos), []
+        if seccion == "songs":
+            cambios = self._sin_canciones(modelo, set(claves))
+        else:
+            base = "chars/" if seccion == "characters" else "stages/"
+            defs, decls = {n for x in elegidos for n in x["defs"]}, {n for x in elegidos for n in x["decls"]}
+            modelo.quitar(seccion, [e for e in modelo.entradas(seccion) if not e.especial and not e.activa and (
+                e.decl in decls or norm(self.localizar(e.decl, base)[0] or "") in defs)])
+        if modelo.sucio():
+            cambios.append((self.select, modelo.bytes()))
+        rutas = list(dict.fromkeys(r for x in elegidos for r in x["rutas"]))
+        nombres = ", ".join(x["nombre"] for x in elegidos[:5]) + ("…" if len(elegidos) > 5 else "")
+        self._retirar(rutas, cambios, tr("Borrar {}", nombres))
+        self.recargar()
+        self.escanear()
+
+    def _sin_canciones(self, modelo, canciones):
+        """Take some songs out of a model, and return [(file, contents)] of the stages that change."""
+        def es_suya(valor, carpeta):
+            """Tell whether a music value is one of the songs."""
+            return bool(valor.strip()) and self._buscar_cancion(valor, carpeta) in canciones
+
+        for seccion, base in (("characters", "chars/"), ("extrastages", "stages/")):
+            for e in modelo.entradas(seccion):
+                ruta = self.localizar(e.decl, base)[0] or ""
+                carpeta = ruta.rsplit("/", 1)[0] if "/" in ruta else "."
+                e.partes[1:] = [p for p in e.partes[1:] if not (CLAVE_MUSICA.search((clave(p) or "").lower())
+                                                               and es_suya(p.split("=", 1)[1], carpeta))]
+        extra, cambios = self._con_extra(modelo), []
+        for ruta, _ in self.stages_disco:
+            if self._zip_de(ruta):
+                continue
+            p, carpeta, en_musica = self.raiz / ruta, ruta.rsplit("/", 1)[0], False
+            datos = p.read_bytes()
+            lineas = datos.splitlines(keepends=True)
+            for i, l in enumerate(lineas):
+                sec = nombre_seccion(texto(l))
+                if sec is not None:
+                    en_musica = sec == "music"
+                    continue
+                m = re.match(rb"(\s*([^;=\r\n]+?)\s*=\s*)([^;\r\n]*?)(\s*(?:;[^\r\n]*)?[\r\n]*)$", l)
+                if not en_musica or not m or not CLAVE_MUSICA.search(texto(m[2]).lower()):
+                    continue
+                valores = m[3].split(b",")
+                quedan = [v for v in valores if not es_suya(v.decode("utf-8", "surrogateescape"), carpeta)]
+                if len(quedan) < len(valores):
+                    lineas[i] = m[1] + b",".join(quedan).strip() + m[4]
+            nuevo = self._ajustar_propia(b"".join(lineas), norm(ruta) in extra)
+            if nuevo != datos:
+                cambios.append((p, nuevo))
+        return cambios
+
+    def _mover(self, pares):
+        """Move files or folders given as [(from, to)]: all of them or none."""
+        hechos = []
+        try:
+            for origen, destino in pares:
+                destino.parent.mkdir(parents=True, exist_ok=True)
+                os.rename(origen, destino)
+                hechos.append((origen, destino))
+        except OSError:
+            for a, b in reversed(hechos):
+                os.rename(b, a)
+            raise
+
+    def _retirar(self, rutas, cambios, descripcion):
+        """Move files and folders to a new backup folder and save the related changes."""
+        for r in rutas:
+            carpeta = (self.raiz / r.split("/")[0]).resolve()
+            p = (self.raiz / r).resolve()
+            if r.split("/")[0].lower() not in ("chars", "stages", "sound") or p == carpeta or carpeta not in p.parents:
+                raise ErrorGestor(tr("«{}» ya no se puede borrar: {}.", r, tr("ha cambiado")))
+        copia = self.raiz / COPIAS / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        pares = [(self.raiz / r, copia / BORRADO / r) for r in rutas]
+        try:
+            self._mover(pares)
+        except OSError as e:
+            shutil.rmtree(copia, ignore_errors=True)  # _mover has already put everything back
+            raise ErrorGestor(tr("No se puede borrar {}: otro programa lo está usando. "
+                                 "Cierra el juego y prueba otra vez.",
+                                 Path(e.filename or rutas[0]).name)) from None
+        try:
+            self._guardar_varios(cambios, descripcion, {"borrados": rutas}, copia)
+        except OSError:
+            self._mover([(b, a) for a, b in pares])
+            raise
+
     # ---- writing
     # Originals go to gestor_copias/<date>/ with an info.json that deshacer() reads. It has 'archivo' for one
-    # file, 'varios' for several, 'nuevos' for installed files and 'renombrado' for a renamed song.
+    # file, 'varios' for several, 'nuevos' for installed files,
+    # 'renombrado' for a renamed song and 'borrados' for deleted files.
 
     def _con_extra(self, modelo):
         """Return the normalised paths of stages with extra music for the whole match."""
@@ -2553,6 +2913,14 @@ class Gestor:
                 if ruta and any("=" in p and (clave(p) or "").lower() in ("music", "bgmusic") and p.split("=",
                                                                                                           1)[1].strip()
                                 for p in e.partes[1:])}
+
+    @staticmethod
+    def _ajustar_propia(datos, con_extra):
+        """Return a stage's .def with its own music disabled if it is empty and there is extra music."""
+        activa = pausar_propia(datos, False)
+        m = leer_def(activa).get("music", {})
+        callada = not (m.get("bgmusic") or m.get("bgm") or m.get("music"))
+        return pausar_propia(activa, True) if callada and con_extra else activa
 
     def _ajustar_propias(self):
         """Return [(file, contents)] of the stages that must change for their extra music.
@@ -2565,10 +2933,7 @@ class Gestor:
                 continue
             p = self.raiz / ruta
             datos = p.read_bytes()
-            activa = pausar_propia(datos, False)
-            m = leer_def(activa).get("music", {})
-            callada = not (m.get("bgmusic") or m.get("bgm") or m.get("music"))
-            nuevo = pausar_propia(activa, True) if callada and norm(ruta) in extra else activa
+            nuevo = self._ajustar_propia(datos, norm(ruta) in extra)
             if nuevo != datos:
                 res.append((p, nuevo))
         return res
@@ -2605,13 +2970,14 @@ class Gestor:
             encoding="utf-8")
         self._escribir(ruta, nuevo)
 
-    def _guardar_varios(self, cambios, descripcion, extra=None):
+    def _guardar_varios(self, cambios, descripcion, extra=None, copia=None):
         """Save several files as a single change that is undone at once.
 
-        If one fails, those already written are restored. 'extra' is added to info.json.
+        If one fails, those already written are restored. 'extra' is added to info.json, and
+        'copia' is the backup folder to use if there is one already.
         """
-        copia = self.raiz / COPIAS / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-        copia.mkdir(parents=True)
+        copia = copia or self.raiz / COPIAS / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        copia.mkdir(parents=True, exist_ok=True)
         lista = []
         for i, (ruta, nuevo) in enumerate(cambios):
             (copia / f"original{i}{ruta.suffix}").write_bytes(ruta.read_bytes())
@@ -2667,6 +3033,12 @@ class Gestor:
                 raise ErrorGestor(tr("{} se ha modificado después por otro lado, así que no lo toco para no "
                                      "perder esos cambios.\n\nLa copia original está en:\n{}",
                                      x['archivo'], copia / x['copia']))
+        vuelven = [(copia / BORRADO / x, self.raiz / x) for x in datos.get("borrados", [])]
+        for origen, p in vuelven:
+            if p.exists() or not origen.exists():
+                raise ErrorGestor(tr("No puedo devolver {}: ya hay otra cosa en su sitio o falta la copia.",
+                                     self.rel(p)))
+        self._mover(vuelven)
         if "renombrado" in datos:
             vieja, nueva = (self.raiz / x for x in datos["renombrado"])
             if vieja.exists() or not nueva.is_file():
@@ -4078,6 +4450,8 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                             ("activa", tr("Desactivar"), self.activar)):
                 self.b[k] = ttk.Button(botones, text=t, command=c)
                 self.b[k].pack(side="left", padx=(0, px(6)))
+            ttk.Button(botones, text=tr("Borrar del disco…"), command=lambda: borrar_del_disco(seccion)).pack(
+                side="right", padx=(px(6), 0))
             if seccion != "characters":
                 ttk.Button(botones, text=tr("Generar vistas previas…"), command=generar_vistas).pack(side="right")
                 ttk.Label(botones, text=tr("También puedes arrastrar."), style="Nota.TLabel").pack(side="left")
@@ -4370,7 +4744,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         """Show a dialog with a tickable list.
 
         'filas' are (values, ticked, allowed). 'al_aceptar' gets the ticked indices and returns True to close;
-        'extra' can add widgets to the bottom bar.
+        'extra' can add widgets above the list.
         """
         d = tk.Toplevel(root)
         d.title(rotulo)
@@ -4379,6 +4753,9 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         ttk.Label(d, text=aviso, padding=px(8)).pack(anchor="w")
         pie_d = ttk.Frame(d, padding=px(8))
         pie_d.pack(side="bottom", fill="x")
+        arriba = ttk.Frame(d, padding=(px(8), 0, px(8), px(8)))
+        if extra:
+            arriba.pack(fill="x")
         m, t = tabla(d, [("x", "", 34, False), *columnas])
         m.pack(fill="both", expand=True, padx=px(8))
         marcas = {str(i): marcada and puede for i, (_, marcada, puede) in enumerate(filas)}
@@ -4411,7 +4788,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
         ttk.Button(pie_d, text=tr("Cancelar"), command=d.destroy).pack(side="right", padx=px(6))
         pintar()
         if extra:
-            extra(pie_d, t)
+            extra(arriba, t)
         d.grab_set()
         root.wait_window(d)
 
@@ -4480,10 +4857,13 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
             if not items:
                 messagebox.showinfo(tr("Importar canciones"), tr("No hay ninguna canción dentro."))
                 return
-            donde = tk.StringVar(value="raiz")
+            antes = leer_ajustes(g.raiz).get("carpeta_musica")  # '' is sound itself
+            antes = antes if isinstance(antes, str) else ""
+            donde = tk.StringVar(value="sub" if antes else "raiz")
             carpetas = sorted((p.relative_to(g.raiz / "sound").as_posix() for p in (g.raiz / "sound").rglob("*")
                                if p.is_dir()), key=str.lower)
-            sub = tk.StringVar(value=limpiar_nombre(compr[0].stem) if compr else carpetas[0] if carpetas else "")
+            propuesta = limpiar_nombre(compr[0].stem) if compr else carpetas[0] if carpetas else ""
+            sub = tk.StringVar(value=antes or propuesta)
             hechos = []
 
             def destinos(quienes):
@@ -4503,6 +4883,8 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 bien, _ = esperando(tr("Instalando…"), lambda: g.instalar(
                     copiar, tr("Importar {} canciones a {}", len(copiar), next(iter(copiar)).rsplit("/", 1)[0])))
                 hechos.extend(copiar if bien else [])
+                if bien:
+                    intentar(lambda: guardar_ajuste("carpeta_musica", sub.get() if donde.get() == "sub" else ""))
                 return bien
 
             def extra(marco, t):
@@ -4515,12 +4897,14 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                 def escrito(*_):
                     """Choose the subfolder option when its name is edited."""
                     donde.set("sub")
-                ttk.Label(marco, text=tr("Guardar en:")).pack(side="left")
-                for v, rotulo in (("raiz", "sound"), ("sub", tr("Subcarpeta:"))):
+                ttk.Label(marco, text=tr("¿Dónde las guardo?"), font=("Segoe UI", 9, "bold")).pack(side="left")
+                for v, rotulo in (("raiz", tr("En sound")), ("sub", tr("En la subcarpeta:"))):
                     ttk.Radiobutton(marco, text=rotulo, value=v, variable=donde, command=repintar).pack(
                         side="left", padx=(px(8), 0))
                 c = ttk.Combobox(marco, textvariable=sub, values=carpetas, width=28)
                 c.pack(side="left", padx=px(6))
+                ttk.Label(marco, text=tr("Elige una o escribe un nombre nuevo para crearla."),
+                          style="Nota.TLabel").pack(side="left")
                 sub.trace_add("write", escrito)
                 sub.trace_add("write", repintar)
                 repintar()
@@ -4531,6 +4915,64 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                             tr("Importar"), aceptar, extra)
         if hechos:
             refrescar(tr("Canciones importadas: {}.", len(hechos)))
+
+    def borrar_del_disco(seccion):
+        """Choose what to delete from disk and ask for confirmation twice.
+
+        'seccion' is 'characters', 'extrastages' or 'songs'. What is selected comes already ticked.
+        """
+        rotulo = tr("Borrar del disco")
+        if g.modelo.sucio():
+            messagebox.showinfo(rotulo, tr("Hay cambios sin guardar. Guárdalos o descártalos antes de borrar."))
+            return
+        g.escanear()
+        items = g.borrables(seccion)
+        if not items:
+            messagebox.showinfo(rotulo, tr("No hay ninguna canción.") if seccion == "songs" else tr(
+                "No hay nada que se pueda borrar.\n\n"
+                "Solo se borra lo que no está en el juego: desactívalo y guarda antes."))
+            return
+        if seccion == "songs":
+            elegidos = {cancion_marcada()}
+        else:
+            ed = pers if seccion == "characters" else stgs
+            elegidos = {x for n in ed.elegidos() for e in (n.entradas() if isinstance(n, Slot) else [n])
+                        for x in (e.decl, norm(g.localizar(e.decl, ed.base)[0] or ""))}
+        hechos = []
+
+        def aceptar(indices):
+            """Confirm twice and delete; return False to keep the dialog open."""
+            suyos = [items[i] for i in indices]
+            lineas = [f"  •  {x['nombre']}" + (f"   ({x['nota']})" if x["nota"] else "") for x in suyos[:15]]
+            if len(suyos) > 15:
+                lineas.append(tr("\n  … y {} más", len(suyos) - 15).strip("\n"))
+            if not messagebox.askyesno(rotulo, tr("¿Borrar esto del disco? ({})\n\n{}", tamano(
+                    sum(x["bytes"] for x in suyos)), "\n".join(lineas)), icon="warning", default="no"):
+                return False
+            ultima = tr("Última comprobación: se va a borrar «{}» de tus carpetas del juego.\n\n"
+                        "¿Seguro que quieres borrarlo?", suyos[0]["nombre"]) if len(suyos) == 1 else tr(
+                        "Última comprobación: se van a borrar {} elementos de tus carpetas del juego.\n\n"
+                        "¿Seguro que quieres borrarlos?", len(suyos))
+            if not messagebox.askyesno(rotulo, ultima, icon="warning", default="no"):
+                return False
+            sonido.parar()  # Windows won't move a file that is playing
+            if not intentar(lambda: g.borrar(seccion, [x["clave"] for x in suyos])):
+                return False
+            hechos.extend(suyos)
+            return True
+
+        aviso = tr("Marca las canciones que quieras borrar. Lo que las use se quedará sin esa música.") \
+            if seccion == "songs" else tr("Solo sale lo desactivado o sin cargar. Para borrar algo que está en el "
+                                          "juego, desactívalo y guarda antes.")
+        elegir_de_lista(rotulo, aviso, [("n", tr("Nombre"), 260, True), ("r", tr("Se borrará"), 330, True),
+                                        ("t", tr("Ocupa"), 70, False), ("o", tr("Nota"), 300, True)],
+                        [((x["nombre"], ", ".join(map(mostrar, x["rutas"])),
+                           tamano(x["bytes"]) if x["rutas"] else "", x["nota"]),
+                          x["clave"] in elegidos or not elegidos.isdisjoint(x["defs"]), x["posible"])
+                         for x in items], tr("Borrar"), aceptar)
+        if hechos:
+            refrescar(tr("Borrado: {}. Con «Deshacer último cambio» lo recuperas.",
+                         ", ".join(x["nombre"] for x in hechos[:3]) + ("…" if len(hechos) > 3 else "")))
 
     def generar_vistas():
         """Show previews for the stages without one and save the ticked ones."""
@@ -4691,6 +5133,7 @@ def ventana(raiz, g=None, ficha=0, sitio=None):
                    command=lambda: intentar(lambda: os.startfile(g.raiz / "sound"))).pack(side="left")
 
     ttk.Button(pie, text=tr("Importar canciones…"), command=importar_musica).pack(side="left", padx=px(6))
+    ttk.Button(pie, text=tr("Borrar canciones…"), command=lambda: borrar_del_disco("songs")).pack(side="left")
 
     def cancion_marcada():
         """Return the selected song, whether or not it plays."""

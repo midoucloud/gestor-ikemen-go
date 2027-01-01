@@ -13,6 +13,7 @@ Una ventana sencilla para organizar tu [Ikemen GO](https://github.com/ikemen-eng
 - **Instalar desde archivo:** añadir personajes y stages desde `.zip`, `.7z` o `.rar`.
 - **Música:** escuchar las canciones, asignarlas a cada stage, importarlas y arreglar los nombres que el juego no puede leer.
 - **Combates:** decidir cuántos combates hay de cada `order`, quién está en cada uno y quién no sale nunca.
+- **Borrar:** personajes, stages y canciones, con doble confirmación y vuelta atrás.
 - **Deshacer:** antes de cada cambio se guarda una copia del original.
 - **Idioma:** español o inglés.
 
@@ -82,7 +83,7 @@ Instalar solo copia los archivos: después aparecen marcados en la lista de abaj
 
 - Elige un stage, elige una canción y pulsa **Poner esta canción**. Se escribe en la línea `bgmusic` del `.def` del stage.
 - El botón ▶ de cada tarjeta toca la canción de ese stage. El doble clic en una canción también la toca.
-- **Importar canciones…** admite canciones sueltas o comprimidas, y las guarda en `sound` o en una subcarpeta.
+- **Importar canciones…** admite canciones sueltas o comprimidas, y las guarda en `sound` o en la subcarpeta que elijas. Si escribes un nombre nuevo, la crea. Recuerda tu última elección.
 - Las canciones con ⚠ tienen una coma, un punto y coma o una almohadilla en el nombre, y el juego no las lee. **Arreglar nombre…** lo cambia y actualiza los stages que la usan.
 - El grupo **No suenan** reúne los archivos que el juego no puede tocar, por ejemplo una página web descargada con nombre de mp3.
 
@@ -95,6 +96,15 @@ Instalar solo copia los archivos: después aparecen marcados en la lista de abaj
 - Los de la fila **No salen nunca** no te tocan de rival, pero tú puedes elegirlos.
 - Supervivencia tiene su propio reparto, con el botón **Supervivencia**.
 
+### Borrar
+
+**Borrar del disco…**, en Personajes y en Stages, y **Borrar canciones…**, en Música, enseñan una lista con los archivos y lo que ocupa cada cosa. Te pide confirmación dos veces antes de borrar nada.
+
+- **Personajes y stages:** primero tienen que estar fuera del juego. Pulsa **Desactivar** y **Guardar**. Los que están sin cargar se pueden borrar directamente.
+- No deja borrar lo que otra cosa necesita: un stage asignado a un personaje, una carpeta compartida con un personaje activo, o archivos que usan la configuración del juego o el screenpack.
+- **Canciones:** se pueden borrar aunque se estén usando. Los stages y personajes que las usaban se quedan sin esa música.
+- **Deshacer último cambio** lo devuelve todo. Lo borrado espera en `gestor_copias`, así que sigue ocupando espacio hasta que borres esa carpeta.
+
 ## Qué archivos toca
 
 | Archivo | Cuándo |
@@ -102,9 +112,9 @@ Instalar solo copia los archivos: después aparecen marcados en la lista de abaj
 | `data/select.def` | Al pulsar Guardar. Conserva tus comentarios. |
 | El `.def` de un stage | Al ponerle o quitarle música. |
 | El `.sff` de un stage | Al generar su vista previa. |
-| `chars/`, `stages/`, `sound/` | Al instalar o importar. Solo añade archivos, nunca pisa los que hay. |
+| `chars/`, `stages/`, `sound/` | Al instalar o importar. Solo añade archivos, nunca pisa los que hay. Al borrar, pasan a `gestor_copias`. |
 | El nombre de una canción | Al usar **Arreglar nombre…** |
-| `gestor_copias/` | Copias de seguridad para deshacer. |
+| `gestor_copias/` | Copias de seguridad para deshacer, y lo borrado. |
 | `gestor_ajustes.json` | Idioma, volumen y vistas elegidas. |
 
 **Deshacer último cambio** devuelve los archivos a como estaban. Si otro programa los ha modificado después, avisa y no los toca.

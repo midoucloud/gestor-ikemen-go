@@ -15,6 +15,7 @@ A simple window to organise your [Ikemen GO](https://github.com/ikemen-engine/Ik
 - **Install from file:** add characters and stages from `.zip`, `.7z` or `.rar`.
 - **Music:** listen to songs, assign them to stages, import them, and fix names the game can't read.
 - **Fights:** choose how many fights each `order` gets, who is in each one, and who never appears.
+- **Delete:** characters, stages and songs, with two confirmations and a way back.
 - **Undo:** the original is backed up before every change.
 - **Language:** Spanish or English.
 
@@ -84,7 +85,7 @@ Installing only copies the files. They are then ticked in the bottom list, ready
 
 - Pick a stage, pick a song and click **Use this song**. It's written to the `bgmusic` line of the stage's `.def`.
 - The ▶ button on each card plays that stage's song. Double-clicking a song plays it too.
-- **Import songs…** takes loose songs or archives, and saves them in `sound` or a subfolder.
+- **Import songs…** takes loose songs or archives, and saves them in `sound` or in the subfolder you choose. Type a new name to create it. It remembers your last choice.
 - Songs marked ⚠ have a comma, semicolon or hash in their name, which the game can't read. **Fix name…** renames the file and updates the stages that use it.
 - The **Won't play** group holds files the game can't play, such as a web page saved with an mp3 name.
 
@@ -97,6 +98,15 @@ Installing only copies the files. They are then ticked in the bottom list, ready
 - Characters in the **Never appear** row are never your opponents, but you can still pick them.
 - Survival has its own setup, under the **Survival** button.
 
+### Delete
+
+**Delete from disk…**, in Characters and Stages, and **Delete songs…**, in Music, show a list with the files and the size of each item. You confirm twice before anything is deleted.
+
+- **Characters and stages** must be out of the game first: click **Disable** and **Save**. Those not loaded can be deleted directly.
+- Whatever something else needs can't be deleted: a stage that belongs to a character, a folder shared with an active character, or files used by the game's configuration or the screenpack.
+- **Songs** can be deleted even if they are in use. The stages and characters that used them are left without that music.
+- **Undo last change** brings everything back. Deleted files wait in `gestor_copias`, so they still take up space until you delete that folder.
+
 ## Files it changes
 
 | File | When |
@@ -104,9 +114,9 @@ Installing only copies the files. They are then ticked in the bottom list, ready
 | `data/select.def` | When you click Save. Your comments are kept. |
 | A stage's `.def` | When you set or remove its music. |
 | A stage's `.sff` | When you generate its preview. |
-| `chars/`, `stages/`, `sound/` | When you install or import. It only adds files and never overwrites existing ones. |
+| `chars/`, `stages/`, `sound/` | When you install or import. It only adds files and never overwrites existing ones. Deleting moves them to `gestor_copias`. |
 | A song's name | When you use **Fix name…** |
-| `gestor_copias/` | Backups used to undo. |
+| `gestor_copias/` | Backups used to undo, and deleted files. |
 | `gestor_ajustes.json` | Language, volume and chosen views. |
 
 **Undo last change** restores the files as they were. If another program has modified them since, the app warns you and leaves them alone.
